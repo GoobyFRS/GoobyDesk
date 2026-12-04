@@ -52,7 +52,7 @@
                             <input type="file" id="csv_file" name="csv_file" accept=".csv,text/csv" required>
                         </div>
                     </div>
-                    <p class="text-muted">Recommended columns: service_id, service_name, customer_id, customer_uuid, service_type, service_status, provisioning_status, server_type, platform, service_ip, allocated_cpu_cores, allocated_ram_mb, allocated_disk_gb, allocated_ports.</p>
+                    <p class="text-muted">Recommended columns: service_id, service_name, customer_id, customer_uuid, service_type, service_status, provisioning_status, server_type, platform, service_ip (IPv4), service_ipv6, allocated_cpu_cores, allocated_ram_mb, allocated_disk_gb, allocated_ports.</p>
                     <div class="form-actions">
                         <button type="submit" class="submit-btn">Import CSV</button>
                         <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}" class="secondary-btn">Cancel</a>

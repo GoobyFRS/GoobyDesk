@@ -605,6 +605,10 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertEqual(dashboard_response.status_code, 200)
         self.assertNotIn("APPID", dashboard_response.get_data(as_text=True).upper())
 
+        form_response = self.client.get("/serviceid/submit-new")
+        self.assertIn('Service IPv4</label>', form_response.get_data(as_text=True))
+        self.assertIn('name="service_ipv6"', form_response.get_data(as_text=True))
+
         create_response = self.client.post(
             "/serviceid/submit-new",
             data={
@@ -617,6 +621,8 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
                 "player_limit": "10",
                 "service_status": "provisioning",
                 "provisioning_status": "pending",
+                "service_ip": "192.0.2.10",
+                "service_ipv6": "2001:db8::10",
             },
         )
 
@@ -625,6 +631,11 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
             services = json.load(handle)
         self.assertEqual(len(services), 1)
         self.assertEqual(services[0]["service_name"], "Test Service")
+        self.assertEqual(services[0]["service_ip"], "192.0.2.10")
+        self.assertEqual(services[0]["service_ipv6"], "2001:db8::10")
+        profile_response = self.client.get(f"/serviceid/profile/{services[0]['uuid']}")
+        self.assertIn("Service IPv4:</strong> 192.0.2.10", profile_response.get_data(as_text=True))
+        self.assertIn("Service IPv6:</strong> 2001:db8::10", profile_response.get_data(as_text=True))
 
     def test_service_csv_import(self):
         """The CSV import endpoint should create service records from uploaded rows."""
@@ -651,8 +662,8 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
 
         csv_payload = io.BytesIO(
             (
-                "service_name,customer_id,service_type,service_status,provisioning_status,allocated_cpu_cores,allocated_ram_mb,allocated_disk_gb,allocated_ports\n"
-                "Imported Service,CID-2026-0001,web_server,active,provisioned,4,8192,120,\"25565,25575\"\n"
+                "service_name,customer_id,service_type,service_status,provisioning_status,allocated_cpu_cores,allocated_ram_mb,allocated_disk_gb,allocated_ports,service_ip,service_ipv6\n"
+                "Imported Service,CID-2026-0001,web_server,active,provisioned,4,8192,120,\"25565,25575\",192.0.2.10,2001:db8::10\n"
             ).encode("utf-8")
         )
 
@@ -669,6 +680,45 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertEqual(services[0]["service_name"], "Imported Service")
         self.assertEqual(services[0]["customer_uuid"], "customer-123")
         self.assertEqual(services[0]["allocated_ports"], [25565, 25575])
+        self.assertEqual(services[0]["service_ip"], "192.0.2.10")
+        self.assertEqual(services[0]["service_ipv6"], "2001:db8::10")
+
+    def test_service_address_edit_and_legacy_ipv4(self):
+        """Legacy IPv4 records remain visible while both address fields can be edited."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [{
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Legacy Service",
+            "ip_address": "192.0.2.20",
+        }])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"customers_file": customer_file, "serviceid_appid_file": service_file}
+        }
+        self._set_auth_session()
+
+        edit_response = self.client.get("/serviceid/edit/service-123")
+        self.assertIn('name="service_ip" value="192.0.2.20"', edit_response.get_data(as_text=True))
+        profile_response = self.client.get("/serviceid/profile/service-123")
+        self.assertIn("Service IPv4:</strong> 192.0.2.20", profile_response.get_data(as_text=True))
+
+        response = self.client.post("/serviceid/edit/service-123", data={
+            "service_ip": "192.0.2.21", "service_ipv6": "2001:db8::21"
+        })
+        self.assertEqual(response.status_code, 302)
+        edit_response = self.client.get("/serviceid/edit/service-123")
+        self.assertIn('name="service_ipv6" value="2001:db8::21"', edit_response.get_data(as_text=True))
+        with open(service_file, "r", encoding="utf-8") as handle:
+            services = json.load(handle)
+        self.assertEqual(services[0]["service_ip"], "192.0.2.21")
+        self.assertEqual(services[0]["service_ipv6"], "2001:db8::21")
+
+        self.client.post("/serviceid/edit/service-123", data={"service_ip": "", "service_ipv6": ""})
+        profile_response = self.client.get("/serviceid/profile/service-123")
+        self.assertNotIn("192.0.2.20", profile_response.get_data(as_text=True))
+        self.assertNotIn("2001:db8::21", profile_response.get_data(as_text=True))
 
     def test_service_delete_route(self):
         """The edit form should expose delete and the delete route should remove the record."""
