@@ -136,12 +136,16 @@
                             <input type="text" id="node_id" name="node_id" value="{{ service.get('node_id', '') if service else '' }}">
                         </div>
                         <div>
-                            <label for="service_ip">Service IP</label>
+                            <label for="service_ip">Service IPv4</label>
                             <input type="text" id="service_ip" name="service_ip" value="{{ service.get('service_ip', service.get('ip_address', '')) if service else '' }}">
                         </div>
                     </div>
 
                     <div class="form-row">
+                        <div>
+                            <label for="service_ipv6">Service IPv6</label>
+                            <input type="text" id="service_ipv6" name="service_ipv6" value="{{ service.get('service_ipv6', '') if service else '' }}">
+                        </div>
                         <div>
                             <label for="service_subdomain">Service Subdomain</label>
                             <input type="text" id="service_subdomain" name="service_subdomain" value="{{ service.get('service_subdomain', service.get('hostname', '')) if service else '' }}">
