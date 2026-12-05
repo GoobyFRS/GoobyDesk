@@ -44,7 +44,9 @@
             <br><br>
 
             <div class="form-actions">
-                <div class="cf-turnstile" data-sitekey="{{ sitekey }}" data-theme="dark"></div>
+                {% if sitekey %}
+                <div class="cf-turnstile" data-sitekey="{{ sitekey }}" data-action="login" data-theme="dark"></div>
+                {% endif %}
                 <button type="submit" class="submit-btn login-btn">Login</button>
             </div>
         </form>

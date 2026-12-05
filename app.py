@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 from flask import Flask, Response, render_template, request, redirect, url_for, session, jsonify, flash
-import threading, time, logging, logging.config, requests, os, uuid, hashlib
+import threading, time, logging, logging.config, os, uuid, hashlib
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 
 from local_handlers.utils import hash_password, verify_password, resolve_preferred_name
+from local_handlers.turnstile import (
+    get_turnstile_site_key,
+    turnstile_is_configured,
+    verify_turnstile_token,
+)
 import local_handlers.local_config_loader as local_config_loader
 import local_handlers.local_email_handler as local_email_handler
 import local_handlers.local_webhook_handler as local_webhook_handler
@@ -42,10 +47,8 @@ Rest in Peace Dave, August 16th 1967 - December 19th 2025
 # Secrets loaded from .env file.
 load_dotenv(dotenv_path=".env")
 EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD") # App Password from Gmail or relevant email provider.
-# Cloudflare Turnstile keys (optional). If missing, CAPTCHA is disabled.
-CF_TURNSTILE_SITE_KEY = os.getenv("CF_TURNSTILE_SITE_KEY")
-CF_TURNSTILE_SECRET_KEY = os.getenv("CF_TURNSTILE_SECRET_KEY")
-CAPTCHA_ENABLED = bool(CF_TURNSTILE_SITE_KEY and CF_TURNSTILE_SECRET_KEY)
+# Cloudflare Turnstile is optional when no settings are provided.
+CAPTCHA_ENABLED = turnstile_is_configured()
 
 # Configuration non-secret data loaded from YAML.
 core_yaml_config = local_config_loader.load_core_config()
@@ -175,7 +178,9 @@ def set_security_headers(response):
 
 # INITIAL ERROR CODES
 if not CAPTCHA_ENABLED:
-    logging.critical("CF_TURNSTILE_SITE_KEY and/or CF_TURNSTILE_SECRET_KEY not set; CAPTCHA disabled.")
+    logging.critical(
+        "Turnstile is not fully configured; challenges are disabled or submissions will fail closed."
+    )
 
 # Read/Loads the ticket file into memory. This is the original load_tickets function that works on Windows and Unix.
 def load_tickets():
@@ -239,40 +244,16 @@ def generate_change_request_number():
     """
     return change_store.next_change_number(datetime.now().year)
 
-def _verify_turnstile():
-    """Validate Cloudflare Turnstile token when enabled.
-    Returns: bool: True when CAPTCHA is disabled or verification succeeds.
-    """
-    if not CAPTCHA_ENABLED:
-        return True
-
-    turnstile_token = request.form.get("cf-turnstile-response")
-    if not turnstile_token:
-        logging.warning("Missing Turnstile token in form")
+def _verify_turnstile(expected_action):
+    """Validate the request's Turnstile token for its expected form action."""
+    verified = verify_turnstile_token(
+        request.form.get("cf-turnstile-response"),
+        request.remote_addr,
+        expected_action,
+    )
+    if not verified:
         flash("CAPTCHA verification failed. Please try again.", "danger")
-        return False
-
-    url = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-    data = {
-        "secret": CF_TURNSTILE_SECRET_KEY,
-        "response": turnstile_token,
-        "remoteip": request.remote_addr,
-    }
-    try:
-        resp = requests.post(url, data=data, timeout=5)
-        result = resp.json()
-    except Exception as e:
-        logging.error("Turnstile verification error while contacting provider")
-        logging.debug("Turnstile verification exception: %s", str(e))
-        flash("Error verifying CAPTCHA. Please try again later.", "danger")
-        return False
-
-    if not result.get("success"):
-        logging.warning("Turnstile verification failed: %s", result)
-        flash("CAPTCHA verification failed. Please try again.", "danger")
-        return False
-
-    return True
+    return verified
 
 # Background email inbox monitoring process.
 def background_email_monitor():
@@ -298,7 +279,7 @@ def home():
     """
     if request.method == "POST":
         # Verify CAPTCHA early and return on failure
-        if not _verify_turnstile():
+        if not _verify_turnstile("ticket"):
             return redirect(url_for("home"))
 
         # Build and persist ticket; handle form problems separately from side-effects
@@ -349,7 +330,10 @@ def home():
         return redirect(url_for("home"))
 
     # Refresh and reload the Home/Index
-    return render_template("public/index.html", sitekey=(CF_TURNSTILE_SITE_KEY if CAPTCHA_ENABLED else None))
+    return render_template(
+        "public/index.html",
+        sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
+    )
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -359,8 +343,11 @@ def login():
     """
     if request.method == "POST":
         # Verify CAPTCHA early and block login attempts when it fails
-        if not _verify_turnstile():
-            return render_template("public/login.html", sitekey=CF_TURNSTILE_SITE_KEY)
+        if not _verify_turnstile("login"):
+            return render_template(
+                "public/login.html",
+                sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
+            )
         username = request.form.get("tech_username_box", "").strip()
         password = request.form.get("tech_password_box", "")
         employees = load_employees()
@@ -400,7 +387,10 @@ def login():
         logging.warning("Failed login attempt (bad password) actor=%s", _pseudonymize_actor(username))
         return render_template("public/login.html", error="Invalid credentials.")
 
-    return render_template("public/login.html", sitekey=CF_TURNSTILE_SITE_KEY)
+    return render_template(
+        "public/login.html",
+        sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
+    )
 
 @app.route("/debug/routes")
 def debug_routes():

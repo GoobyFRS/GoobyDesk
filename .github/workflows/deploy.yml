@@ -13,47 +13,11 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  APP_DIR: /home/matt/GoobyDesk
-  SERVICE_NAME: goobydesk.service
-
 jobs:
   deploy:
-    runs-on: self-hosted
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, goobydesk-production]
     timeout-minutes: 10
     steps:
-      - name: Back up production data
-        run: |
-          set -euo pipefail
-          backup_path="/var/tmp/prod_data_backup_$(date +%Y%m%d_%H%M%S).tgz"
-          if [ -d "$APP_DIR/prod_data" ]; then
-            tar -czf "$backup_path" -C "$APP_DIR" prod_data
-            echo "Backup created: $backup_path"
-          fi
-          # Keep only the 10 most recent backups.
-          ls -1t /var/tmp/prod_data_backup_*.tgz 2>/dev/null | tail -n +11 | xargs -r rm -f
-
-      - name: Update code
-        run: |
-          set -euo pipefail
-          git -C "$APP_DIR" fetch --prune origin main
-          git -C "$APP_DIR" merge --ff-only "${GITHUB_SHA}"
-
-      - name: Install dependencies
-        run: |
-          set -euo pipefail
-          "$APP_DIR/venv/bin/pip" install --quiet -r "$APP_DIR/requirements.txt"
-
-      - name: Restart service
-        # Requires passwordless sudo for this exact command (see sudoers note in PR/docs).
-        run: sudo -n /usr/bin/systemctl restart "$SERVICE_NAME"
-
-      - name: Verify service is running
-        run: |
-          set -euo pipefail
-          sleep 5
-          systemctl is-active --quiet "$SERVICE_NAME" || {
-            systemctl status "$SERVICE_NAME" --no-pager || true
-            exit 1
-          }
-          echo "$SERVICE_NAME is active"
+      - name: Deploy main revision
+        run: sudo -n /usr/local/sbin/goobydesk-deploy "$GITHUB_SHA"

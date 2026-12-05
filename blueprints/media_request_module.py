@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Media request form that submits a standard ITSM ticket."""
 from __future__ import annotations
-import requests
 import logging
-import os
 import re
 from datetime import datetime
 from urllib.parse import urlparse
 from flask import Blueprint, current_app, render_template, request
+from local_handlers.turnstile import (
+    get_turnstile_site_key,
+    turnstile_is_configured,
+    verify_turnstile_token,
+)
 from local_handlers.ticket_builder import build_ticket_record
 from storage.ticket_store import TicketStore
 
@@ -18,41 +21,18 @@ IMDB_HOSTS = {"imdb.com", "www.imdb.com", "m.imdb.com"}
 media_request_module_bp = Blueprint('media_request_module', __name__, url_prefix='/media-request')
 logger = logging.getLogger(__name__)
 
-def _turnstile_keys() -> tuple[str | None, str | None]:
-    """Read Turnstile keys lazily so `.env` (loaded after blueprint import) is respected."""
-    return os.getenv("CF_TURNSTILE_SITE_KEY"), os.getenv("CF_TURNSTILE_SECRET_KEY")
-
 def _verify_turnstile() -> tuple[bool, str]:
-    """Validate the Cloudflare Turnstile token when CAPTCHA is enabled.
+    """Validate the media-request Turnstile token.
     Returns:
         tuple[bool, str]: Success flag and an error message when verification fails.
     """
-    site_key, secret_key = _turnstile_keys()
-    if not (site_key and secret_key):
-        return True, ""
-
-    turnstile_token = request.form.get("cf-turnstile-response")
-    if not turnstile_token:
-        logger.warning("MEDIA REQUEST MODULE - Missing Turnstile token in media request submission")
+    verified = verify_turnstile_token(
+        request.form.get("cf-turnstile-response"),
+        request.remote_addr,
+        "media_request",
+    )
+    if not verified:
         return False, "CAPTCHA verification failed. Please try again."
-
-    url = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-    data = {
-        "secret": secret_key,
-        "response": turnstile_token,
-        "remoteip": request.remote_addr,
-    }
-    try:
-        resp = requests.post(url, data=data, timeout=5)
-        result = resp.json()
-    except Exception:
-        logger.exception("MEDIA REQUEST MODULE - Turnstile verification error while contacting provider")
-        return False, "Error verifying CAPTCHA. Please try again later."
-
-    if not result.get("success"):
-        logger.warning("MEDIA REQUEST MODULE - Turnstile verification failed for media request; status=%s", result.get("error-codes", "unknown"))
-        return False, "CAPTCHA verification failed. Please try again."
-
     return True, ""
 
 def _sanitize_text(
@@ -122,7 +102,6 @@ def submit_media_request():
         max_length=2000,
         allow_newlines=True,)
 
-    site_key, secret_key = _turnstile_keys()
     context = {
         "requestor_name": requestor_name,
         "media_type": media_type,
@@ -132,7 +111,7 @@ def submit_media_request():
         "error_message": "",
         "success_message": "",
         "ticket_number": "",
-        "sitekey": site_key if (site_key and secret_key) else None,
+        "sitekey": get_turnstile_site_key() if turnstile_is_configured() else None,
     }
 
     if request.method == "POST":

@@ -28,8 +28,10 @@ class BlueprintRouteTests(unittest.TestCase):
 
         self.original_turnstile_site_key = os.environ.get("CF_TURNSTILE_SITE_KEY")
         self.original_turnstile_secret_key = os.environ.get("CF_TURNSTILE_SECRET_KEY")
+        self.original_turnstile_hostnames = os.environ.get("CF_TURNSTILE_HOSTNAMES")
         os.environ["CF_TURNSTILE_SITE_KEY"] = ""
         os.environ["CF_TURNSTILE_SECRET_KEY"] = ""
+        os.environ["CF_TURNSTILE_HOSTNAMES"] = ""
 
         self.temp_dir = tempfile.TemporaryDirectory()
         self.client = self.app.test_client()
@@ -47,6 +49,11 @@ class BlueprintRouteTests(unittest.TestCase):
             os.environ.pop("CF_TURNSTILE_SECRET_KEY", None)
         else:
             os.environ["CF_TURNSTILE_SECRET_KEY"] = self.original_turnstile_secret_key
+
+        if self.original_turnstile_hostnames is None:
+            os.environ.pop("CF_TURNSTILE_HOSTNAMES", None)
+        else:
+            os.environ["CF_TURNSTILE_HOSTNAMES"] = self.original_turnstile_hostnames
 
     def _write_json(self, path, payload):
         """Persist a JSON payload to a temporary file."""
