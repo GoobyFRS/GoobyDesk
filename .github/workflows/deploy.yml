@@ -16,7 +16,7 @@ permissions:
 jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, goobydesk-production]
+    runs-on: [self-hosted, linux]
     timeout-minutes: 10
     steps:
       - name: Deploy main revision
