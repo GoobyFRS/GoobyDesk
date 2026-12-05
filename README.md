@@ -14,6 +14,24 @@ GoobyDesk is a Python3, Flask-based web application with simple YAML configurati
 
 > Lightweight, Readable, Ops-Friendly
 
+## First-time setup
+
+The Debian setup script creates `prod_data/` with the example configuration and
+seed JSON files, and copies `example_data/example_dotenv` to `.env` in the
+installation root. Existing files are not overwritten on repeat runs. Review
+and replace the example records and credentials before production use.
+
+## Cloudflare Turnstile
+
+Turnstile is optional when its settings are all unset. To enable it, configure
+`CF_TURNSTILE_SITE_KEY`, `CF_TURNSTILE_SECRET_KEY`, and
+`CF_TURNSTILE_HOSTNAMES` in the deployment environment or ignored `.env` file.
+The hostname setting is a comma-separated list of exact hostnames (no scheme or
+path); do not include localhost or `127.0.0.1` in a production deployment.
+Partially configured settings fail closed. Ticket submission, technician login,
+and media requests each validate the token with Cloudflare Siteverify, including
+the form action and returned hostname.
+
 ## Screenshots
 
 ### Home/Index/Ticket Submission

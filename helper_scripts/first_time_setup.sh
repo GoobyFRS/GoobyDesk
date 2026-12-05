@@ -54,39 +54,55 @@ fi
 
 cd "$TARGET_DIR" || { echo "ERROR: Failed to navigate to $TARGET_DIR"; exit 1; }
 
-# Set ownership
+# Create data directory
+echo "Creating prod_data directory..."
+mkdir -p "$TARGET_DIR/prod_data" || { echo "ERROR: Failed to create prod_data directory"; exit 1; }
+
+# Copy the example configuration and seed files without overwriting existing data.
+echo "Copying configuration and seed files from examples (no overwrite)..."
+if [ -d example_data ]; then
+    EXAMPLE_DIR=example_data
+else
+    EXAMPLE_DIR=.
+fi
+
+copy_example() {
+    local source_file=$1
+    local destination_file=$2
+
+    if [ ! -f "$source_file" ]; then
+        echo "ERROR: Required example file not found: $source_file" >&2
+        return 1
+    fi
+    if [ -e "$destination_file" ] && [ ! -f "$destination_file" ]; then
+        echo "ERROR: Destination is not a regular file: $destination_file" >&2
+        return 1
+    fi
+    cp -n "$source_file" "$destination_file" || {
+        echo "ERROR: Failed to copy $source_file to $destination_file" >&2
+        return 1
+    }
+    if [ ! -f "$destination_file" ]; then
+        echo "ERROR: Destination file was not created: $destination_file" >&2
+        return 1
+    fi
+}
+
+copy_example "$EXAMPLE_DIR/example_dotenv" .env
+copy_example "$EXAMPLE_DIR/template_configuration.yml" prod_data/configuration.yml
+copy_example "$EXAMPLE_DIR/seed_employee.json" prod_data/employee_auth.json
+copy_example "$EXAMPLE_DIR/seed_hr_file.json" prod_data/hr_file.json
+copy_example "$EXAMPLE_DIR/seed_tickets.json" prod_data/tickets.json
+copy_example "$EXAMPLE_DIR/seed_changes.json" prod_data/changes.json
+copy_example "$EXAMPLE_DIR/seed_customers.json" prod_data/customers.json
+copy_example "$EXAMPLE_DIR/seed_serviceid.json" prod_data/serviceid.json
+
+# Set ownership after creating the data files so the runtime user can use them.
 echo "Setting directory ownership to ${RUNTIME_USER} (if user exists)"
 if id -u "$RUNTIME_USER" >/dev/null 2>&1; then
     chown -R "$RUNTIME_USER" "$TARGET_DIR" || { echo "ERROR: Failed to set ownership"; exit 1; }
 else
     echo "WARNING: user '$RUNTIME_USER' not found; skipping chown"
-fi
-
-# Create data directory
-echo "Creating prod_data directory..."
-mkdir -p "$TARGET_DIR/prod_data" || { echo "ERROR: Failed to create prod_data directory"; exit 1; }
-
-# Copy configuration files
-echo "Copying configuration files from examples (no overwrite)..."
-# Prefer files under example_data when present
-if [ -d example_data ]; then
-    cp -n example_data/example_dotenv .env || true
-    cp -n example_data/seed_employee.json prod_data/employee_auth.json || true
-    cp -n example_data/seed_hr_file.json prod_data/hr_file.json || true
-    cp -n example_data/seed_tickets.json prod_data/tickets.json || true
-    cp -n example_data/template_configuration.yml prod_data/configuration.yml || true
-else
-    # fallback to root examples (older layout)
-    cp -n example_dotenv .env || true
-    cp -n seed_employee.json prod_data/employee_auth.json || true
-    cp -n seed_hr_file.json prod_data/hr_file.json || true
-    cp -n seed_tickets.json prod_data/tickets.json || true
-    cp -n template_configuration.yml prod_data/configuration.yml || true
-fi
-
-# Verify at least one config exists
-if [ ! -f .env ]; then
-    echo "WARNING: .env not created; please create $TARGET_DIR/.env from example_dotenv"
 fi
 
 # Create log file
