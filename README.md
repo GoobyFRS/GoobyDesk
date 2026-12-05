@@ -2,7 +2,7 @@
 
 The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Families, and One Man MSPs.
 
-**Current Version:**  v1.0.17
+**Current Version:**  v1.1.0
 
 **Revision Date:** 2026.12.04
 
@@ -20,6 +20,45 @@ The Debian setup script creates `prod_data/` with the example configuration and
 seed JSON files, and copies `example_data/example_dotenv` to `.env` in the
 installation root. Existing files are not overwritten on repeat runs. Review
 and replace the example records and credentials before production use.
+It creates a locked, non-login `goober` system account and runs the service as
+that account. Application code and the virtual environment are root-owned;
+only `prod_data/` and `/var/log/goobydesk.log` are writable by the service.
+The root-owned `.env` is readable by the service group and must be edited as root.
+The installer rejects an existing `goober` account or group that is not dedicated
+to the service. Stop the service before rerunning setup. Custom `TARGET_DIR`
+paths must be absolute and outside home and temporary directories. Run upgrades
+as root to update the application code.
+
+## Automated deployment
+
+The setup script installs `/usr/local/sbin/goobydesk-deploy` and a root-only
+deployment path configuration. The GitHub Actions workflow requires a dedicated
+Linux self-hosted runner labeled `goobydesk-production`. With `visudo`, grant
+only that runner's Unix account passwordless access to the helper with a SHA:
+
+```sudoers
+RUNNER_USER ALL=(root) NOSETENV: NOPASSWD: /usr/local/sbin/goobydesk-deploy ^([0-9a-f]{40}|[0-9a-f]{64})$
+```
+
+Use `sudo visudo -f /etc/sudoers.d/goobydesk-deploy` and replace `RUNNER_USER`
+with the actual runner account. This regex rule requires sudo 1.9.10 or later.
+Keep sudo's environment
+reset enabled; do not grant the runner write access to the helper, application,
+or configuration. The helper requires exactly one full lowercase commit SHA and
+verifies that it is a fast-forward from the checkout and belongs to
+`origin/main`. It stops the service, creates a root-only backup in
+`/var/backups/goobydesk`, fast-forwards to the requested revision, installs
+dependencies, and starts the service. A failure can leave the
+service stopped; inspect the logs and backup before retrying. Backups are not
+automatically deleted and require an administrator-managed retention policy.
+The backup contains `prod_data` only; back up `.env` separately and securely.
+
+The privileged helper is not self-updating. When it changes, an administrator
+must review and reinstall it from the root-owned checkout, or rerun first-time
+setup with the service stopped. For the default installation, reinstall with
+`sudo install -o root -g root -m 0755 /var/www/GoobyDesk/helper_scripts/deploy_production.sh /usr/local/sbin/goobydesk-deploy`.
+Treat commits to `main` and this runner as trusted: deployment installs the
+committed dependencies as root.
 
 ## Cloudflare Turnstile
 
