@@ -26,17 +26,19 @@ email:
   tailscale_notify_email: "tailscale@example.org"
   librenms_notify_email: "librenms@example.org"
 
-# Discord Support
-discord:
-  enabled: false  # true / false - false by default.
-  webhook_url: ""
+# Chat Webhooks
+webhooks:
+  # Discord Support
+  discord:
+    enabled: false  # true / false - false by default.
+    webhook_url: ""
 
-# Slack Support
-slack:
-  enabled: false  # true / false - false by default.
-  webhook_url: ""
+  # Slack Support
+  slack:
+    enabled: false  # true / false - false by default.
+    webhook_url: ""
 
-# Microsoft Teams Support
-teams365:
-  enabled: false  # true / false - false by default.
-  webhook_url: ""
+  # Microsoft Teams Support
+  teams365:
+    enabled: false  # true / false - false by default.
+    webhook_url: ""
