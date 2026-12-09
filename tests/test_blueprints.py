@@ -339,8 +339,9 @@ class CrmBlueprintTests(BlueprintRouteTests):
         self.assertEqual(customers, [])
         self.assertEqual(len(services), 1)
         self.assertEqual(services[0]["customer_uuid"], "")
-        self.assertEqual(services[0]["service_status"], "terminated")
+        self.assertEqual(services[0]["service_status"], "unknown")
         self.assertEqual(services[0]["provisioning_status"], "terminated")
+        self.assertTrue(services[0]["service_terminated_timestamp"])
 
     def test_crm_export_csv(self):
         """The CRM export endpoint should return a CSV download for all customers."""
@@ -733,9 +734,20 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         with open(service_file, "r", encoding="utf-8") as handle:
             services = json.load(handle)
         self.assertEqual(len(services), 1)
+        self.assertEqual(services[0]["schema_version"], 2)
         self.assertEqual(services[0]["service_name"], "Test Service")
         self.assertEqual(services[0]["service_ip"], "192.0.2.10")
         self.assertEqual(services[0]["service_ipv6"], "2001:db8::10")
+        self.assertEqual(services[0]["service_status"], "unknown")
+        self.assertEqual(services[0]["provisioning_status"], "pending")
+        self.assertEqual(
+            services[0]["app_profile"]["profile"],
+            "minecraft",
+        )
+        self.assertEqual(
+            services[0]["app_profile"]["fields"]["player_limit"],
+            10,
+        )
         profile_response = self.client.get(f"/serviceid/profile/{services[0]['uuid']}")
         self.assertIn("Service IPv4:</strong> 192.0.2.10", profile_response.get_data(as_text=True))
         self.assertIn("Service IPv6:</strong> 2001:db8::10", profile_response.get_data(as_text=True))
@@ -785,6 +797,100 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertEqual(services[0]["allocated_ports"], [25565, 25575])
         self.assertEqual(services[0]["service_ip"], "192.0.2.10")
         self.assertEqual(services[0]["service_ipv6"], "2001:db8::10")
+
+    def test_service_form_rejects_invalid_values_without_writing(self):
+        """Malformed form values return 400 and leave storage unchanged."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.post(
+            "/serviceid/submit-new",
+            data={
+                "service_name": "Broken Service",
+                "service_ip": "999.0.0.1",
+                "allocated_ports": "70000",
+                "homepage_url": "javascript:alert(1)",
+                "service_status": "unrecognized",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        body = response.get_data(as_text=True)
+        self.assertIn("service_ip", body)
+        self.assertIn("allocated_ports", body)
+        self.assertIn("homepage_url", body)
+        self.assertIn("service_status", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
+
+    def test_service_edit_rejects_invalid_value_without_writing(self):
+        """An invalid edit leaves the persisted legacy record untouched."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        original_service = {
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Existing Service",
+            "service_ip": "192.0.2.20",
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [original_service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.post(
+            "/serviceid/edit/service-123",
+            data={"service_ip": "not-an-address"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [original_service])
+
+    def test_service_csv_import_rejects_invalid_row_without_writing(self):
+        """CSV row validation reports errors and does not persist the row."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+        csv_payload = io.BytesIO(
+            (
+                "service_name,service_ip,allocated_ports,homepage_url\n"
+                "Invalid Service,999.0.0.1,70000,javascript:alert(1)\n"
+            ).encode("utf-8")
+        )
+
+        response = self.client.post(
+            "/serviceid/import/csv",
+            data={"csv_file": (csv_payload, "invalid.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Row 2:", response.get_data(as_text=True))
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
 
     def test_service_address_edit_and_legacy_ipv4(self):
         """Legacy IPv4 records remain visible while both address fields can be edited."""

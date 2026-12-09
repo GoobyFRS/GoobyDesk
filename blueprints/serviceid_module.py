@@ -6,14 +6,27 @@ import logging
 import os
 import uuid
 from datetime import datetime
-from functools import wraps
 
-from flask import Blueprint, redirect, render_template, request, session, url_for
-from local_handlers.utils import resolve_preferred_name
-from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
+from flask import (
+    Blueprint,
+    current_app,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
-from flask import current_app
+from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
 from local_handlers.local_config_loader import load_core_config
+from local_handlers.serviceid_schema import (
+    APP_PROFILES,
+    SECTIONS,
+    is_terminated,
+    normalize_service_record,
+    validate_form,
+)
+from local_handlers.utils import resolve_preferred_name
 from storage.service_appid_store import ServiceAppIdStore
 
 logger = logging.getLogger(__name__)
@@ -97,7 +110,10 @@ serviceid_module_bp = Blueprint("serviceid_module", __name__, url_prefix="/servi
 def load_service_appids():
     """Load and return configured service records."""
     store = _get_service_appid_store()
-    services = store.load_all()
+    services = [
+        normalize_service_record(service)
+        for service in store.load_all()
+    ]
     logger.debug("SERVICEID MODULE - Loaded %s service records", len(services))
     return services
 
@@ -132,14 +148,7 @@ def generate_service_id(services):
 
 def _is_terminated_service(service: dict) -> bool:
     """Return True when a service record should be hidden by default."""
-    service_status = str(service.get("service_status") or service.get("status") or "").strip().lower()
-    if service_status == "terminated":
-        return True
-
-    terminated_timestamp = service.get("service_terminated_timestamp") or service.get("terminated")
-    if terminated_timestamp in (None, "", "null", "None"):
-        return False
-    return True
+    return is_terminated(service)
 
 
 def _first_csv_value(row: dict, *field_names: str) -> str:
@@ -154,91 +163,186 @@ def _first_csv_value(row: dict, *field_names: str) -> str:
     return ""
 
 
-def _parse_csv_ports(raw_value: str) -> list[int]:
-    """Parse a comma-separated port list from CSV."""
-    if not raw_value:
-        return []
+def _schema_form_from_legacy(
+    values: dict,
+    existing: dict | None = None,
+    preserve_empty: bool = False,
+) -> dict:
+    """Map old form and CSV keys to the registered schema keys."""
+    schema_form = {}
+    for section in SECTIONS:
+        for field in section.fields:
+            if field.kind == "profile" or field.readonly:
+                continue
+            if field.key in values:
+                value = str(values.get(field.key) or "").strip()
+                if preserve_empty or value:
+                    schema_form[field.key] = value
+                continue
+            value = _first_csv_value(values, *field.legacy_aliases)
+            if value != "":
+                schema_form[field.key] = value
 
-    ports = []
-    for port_value in raw_value.replace(";", ",").split(","):
-        cleaned_port = port_value.strip()
-        if not cleaned_port:
-            continue
-        ports.append(int(cleaned_port))
-    return ports
+    existing_profile = ""
+    if existing:
+        existing_profile = str(
+            existing.get("app_profile", {}).get("profile") or ""
+        )
+    profile_key = _first_csv_value(values, "app_profile")
+    if not profile_key:
+        profile_key = _infer_legacy_profile(values, existing_profile)
+    schema_form["app_profile"] = profile_key or "none"
+
+    profile = APP_PROFILES.get(schema_form["app_profile"])
+    if profile is not None:
+        for field in profile.fields:
+            form_key = f"app_{field.key}"
+            value = _first_csv_value(
+                values,
+                form_key,
+                *field.legacy_aliases,
+            )
+            if form_key in values and preserve_empty:
+                schema_form[form_key] = str(values.get(form_key) or "")
+            elif value != "":
+                schema_form[form_key] = value
+
+    legacy_status = str(schema_form.get("service_status") or "").lower()
+    if legacy_status == "active":
+        schema_form["service_status"] = "operational"
+    elif legacy_status in {"provisioning", "terminated"}:
+        schema_form["service_status"] = "unknown"
+        if not schema_form.get("provisioning_status"):
+            schema_form["provisioning_status"] = (
+                "in_progress"
+                if legacy_status == "provisioning"
+                else "terminated"
+            )
+    return schema_form
+
+
+def _resolve_form_customer(updates: dict[str, object]) -> None:
+    """Resolve and normalize a submitted customer relationship."""
+    customer_id = str(updates.get("customer_id") or "").strip()
+    customer_uuid = str(updates.get("customer_uuid") or "").strip()
+    if not customer_uuid and customer_id:
+        updates["customer_uuid"] = _resolve_customer_uuid_from_id(customer_id)
+
+
+def _apply_validated_form(
+    existing: dict,
+    form: dict,
+    actor: str,
+    is_new: bool,
+) -> tuple[dict, dict[str, str]]:
+    """Return a normalized record updated from validated form values."""
+    schema_form = _schema_form_from_legacy(
+        form,
+        existing,
+        preserve_empty=True,
+    )
+    updates, errors = validate_form(schema_form, None if is_new else existing)
+    if errors:
+        return existing, errors
+
+    _resolve_form_customer(updates)
+    updated = normalize_service_record(existing)
+    updated.update(updates)
+    timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    updated["service_updated_timestamp"] = timestamp
+    updated["last_modified_by"] = actor
+    if is_new:
+        updated["service_created_timestamp"] = timestamp
+        updated["created_by"] = actor
+    if updated["provisioning_status"] == "terminated":
+        updated.setdefault("service_terminated_timestamp", timestamp)
+    return updated, {}
+
+
+def _service_form_error(
+    actor: str,
+    form: dict,
+    errors: dict[str, str],
+    service: dict | None = None,
+):
+    """Render a submitted service form with validation errors."""
+    from blueprints.crm_module import load_customers_file
+
+    display_service = normalize_service_record(service or {})
+    display_service.update(form)
+    message = "; ".join(
+        f"{field_name}: {error}"
+        for field_name, error in errors.items()
+    )
+    return render_template(
+        "serviceid/submit_new.html",
+        error=message,
+        errors=errors,
+        service=display_service if service else None,
+        loggedInTech=actor,
+        customers=load_customers_file(),
+        selected_customer_id=str(form.get("customer_id") or ""),
+        selected_customer_uuid=str(form.get("customer_uuid") or ""),
+    ), 400
+
+
+def _infer_legacy_profile(values: dict, existing_profile: str) -> str:
+    """Infer an application profile for the current legacy form."""
+    if existing_profile and existing_profile != "none":
+        return existing_profile
+    service_type = _first_csv_value(values, "service_type", "type").lower()
+    profile_by_type = {
+        "game_server": "minecraft",
+        "web_server": "web_server",
+    }
+    if service_type in profile_by_type:
+        return profile_by_type[service_type]
+    for profile_key in ("minecraft", "mumble", "web_server"):
+        profile = APP_PROFILES[profile_key]
+        for field in profile.fields:
+            value = _first_csv_value(
+                values,
+                f"app_{field.key}",
+                *field.legacy_aliases,
+            )
+            if value not in ("", "0"):
+                return profile_key
+    return "none"
 
 
 def _build_service_from_csv_row(service: dict, row: dict, now_timestamp: str) -> dict:
     """Return a service record updated from CSV values."""
-    updated_service = dict(service)
-    text_fields = {
-        "cluster_id": ("cluster_id",),
-        "homepage_url": ("homepage_url",),
-        "management_url": ("management_url",),
-        "minecraft_version": ("minecraft_version",),
-        "modpack_name": ("modpack_name",),
-        "node_id": ("node_id",),
-        "platform": ("platform",),
-        "region": ("region",),
-        "server_type": ("server_type",),
-        "service_ip": ("service_ip", "ip_address"),
-        "service_ipv6": ("service_ipv6",),
-        "service_name": ("service_name", "name"),
-        "service_provision_source": ("service_provision_source",),
-        "service_rcon_pwd": ("service_rcon_pwd",),
-        "service_sku": ("service_sku", "sku"),
-        "service_status": ("service_status", "status"),
-        "service_subdomain": ("service_subdomain", "hostname"),
-        "service_type": ("service_type", "type"),
-        "web_server_engine": ("web_server_engine",),
-        "customer_id": ("customer_id",),
-        "customer_uuid": ("customer_uuid",),
-    }
-    int_fields = {
-        "allocated_disk_gb": ("allocated_disk_gb",),
-        "allocated_ram_mb": ("allocated_ram_mb",),
-        "player_limit": ("player_limit",),
-        "service_rcon_port": ("service_rcon_port",),
-    }
-    float_fields = {
-        "allocated_cpu_cores": ("allocated_cpu_cores",),
-    }
-    timestamp_fields = {
-        "service_created_timestamp": ("service_created_timestamp", "created"),
-        "service_updated_timestamp": ("service_updated_timestamp", "updated"),
-        "service_terminated_timestamp": ("service_terminated_timestamp", "terminated"),
-    }
+    updated_service = normalize_service_record(service)
+    schema_form = _schema_form_from_legacy(row, updated_service)
+    updates, errors = validate_form(schema_form, updated_service)
+    if errors:
+        error_summary = "; ".join(
+            f"{field_name}: {message}"
+            for field_name, message in errors.items()
+        )
+        raise ValueError(error_summary)
 
-    for field_name, aliases in text_fields.items():
-        value = _first_csv_value(row, *aliases)
-        if value:
-            updated_service[field_name] = value
-
-    for field_name, aliases in int_fields.items():
-        value = _first_csv_value(row, *aliases)
-        if value:
-            updated_service[field_name] = int(value)
-
-    for field_name, aliases in float_fields.items():
-        value = _first_csv_value(row, *aliases)
-        if value:
-            updated_service[field_name] = float(value)
-
-    allocated_ports = _first_csv_value(row, "allocated_ports")
-    if allocated_ports:
-        updated_service["allocated_ports"] = _parse_csv_ports(allocated_ports)
-
-    for field_name, aliases in timestamp_fields.items():
-        value = _first_csv_value(row, *aliases)
-        if value:
-            updated_service[field_name] = value
-
-    updated_service.setdefault("service_created_timestamp", now_timestamp)
-    updated_service["service_updated_timestamp"] = _first_csv_value(row, "service_updated_timestamp", "updated") or now_timestamp
-
-    if not _first_csv_value(row, "service_id", "app_id", "id") and not updated_service.get("service_id"):
-        updated_service["service_id"] = ""
-
+    updated_service.update(updates)
+    created_timestamp = _first_csv_value(
+        row,
+        "service_created_timestamp",
+        "created",
+    )
+    if not updated_service.get("service_created_timestamp"):
+        updated_service["service_created_timestamp"] = (
+            created_timestamp or now_timestamp
+        )
+    terminated_timestamp = _first_csv_value(
+        row,
+        "service_terminated_timestamp",
+        "terminated",
+    )
+    if terminated_timestamp:
+        updated_service["service_terminated_timestamp"] = (
+            terminated_timestamp
+        )
+        updated_service["provisioning_status"] = "terminated"
+    updated_service["service_updated_timestamp"] = now_timestamp
     return updated_service
 
 
@@ -424,62 +528,25 @@ def edit_service(uuid):
         )
 
     form = request.form.to_dict()
-    selected_customer_id = (form.get("customer_id") or "").strip()
-    selected_customer_uuid = (form.get("customer_uuid") or "").strip()
     previous_customer_uuid = str(service.get("customer_uuid") or "").strip()
-    if not selected_customer_uuid and selected_customer_id:
-        selected_customer_uuid = _resolve_customer_uuid_from_id(selected_customer_id)
+    updated_service, errors = _apply_validated_form(
+        service,
+        form,
+        actor,
+        is_new=False,
+    )
+    if errors:
+        logger.warning(
+            "SERVICEID MODULE - Service update rejected actor=%s "
+            "service_id=%s invalid_fields=%s",
+            _pseudonymize_actor(actor),
+            service.get("service_id"),
+            sorted(errors),
+        )
+        return _service_form_error(actor, form, errors, service)
 
-    raw_ports = (form.get("allocated_ports") or "").strip()
-    allocated_ports = [int(port.strip()) for port in raw_ports.split(",") if port.strip()] if raw_ports else []
-    if raw_ports and not allocated_ports:
-        logger.warning("SERVICEID MODULE - Service update for uuid=%s contained no valid allocated_ports", uuid)
-
-    service_rcon_port = form.get("service_rcon_port")
-    if service_rcon_port in (None, "", "null", "None"):
-        service_rcon_port = None
-    else:
-        try:
-            service_rcon_port = int(service_rcon_port)
-        except (TypeError, ValueError):
-            service_rcon_port = None
-
-    service_terminated_timestamp = form.get("service_terminated_timestamp")
-    if service_terminated_timestamp in ("", "null", "None"):
-        service_terminated_timestamp = None
-
-    service.update({
-        "allocated_cpu_cores": float(form.get("allocated_cpu_cores") or 0.0),
-        "allocated_disk_gb": int(form.get("allocated_disk_gb") or 0),
-        "allocated_ports": allocated_ports,
-        "allocated_ram_mb": int(form.get("allocated_ram_mb") or 0),
-        "cluster_id": (form.get("cluster_id") or "").strip(),
-        "customer_id": selected_customer_id or service.get("customer_id"),
-        "customer_uuid": selected_customer_uuid or service.get("customer_uuid"),
-        "homepage_url": (form.get("homepage_url") or "").strip(),
-        "management_url": (form.get("management_url") or "").strip(),
-        "minecraft_version": (form.get("minecraft_version") or "").strip(),
-        "modpack_name": (form.get("modpack_name") or "").strip(),
-        "node_id": (form.get("node_id") or "").strip(),
-        "platform": (form.get("platform") or "").strip(),
-        "player_limit": int(form.get("player_limit") or 0),
-        "provisioning_status": (form.get("provisioning_status") or "pending").strip(),
-        "region": (form.get("region") or "").strip(),
-        "server_type": (form.get("server_type") or "").strip(),
-        "service_ip": (form.get("service_ip") or "").strip(),
-        "service_ipv6": (form.get("service_ipv6", service.get("service_ipv6")) or "").strip(),
-        "service_name": (form.get("service_name") or "").strip() or service.get("service_name"),
-        "service_provision_source": (form.get("service_provision_source") or "").strip(),
-        "service_rcon_port": service_rcon_port,
-        "service_rcon_pwd": (form.get("service_rcon_pwd") or "").strip(),
-        "service_sku": (form.get("service_sku") or "").strip(),
-        "service_status": (form.get("service_status") or "provisioning").strip(),
-        "service_subdomain": (form.get("service_subdomain") or "").strip(),
-        "service_terminated_timestamp": service_terminated_timestamp,
-        "service_type": (form.get("service_type") or "").strip(),
-        "service_updated_timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        "web_server_engine": (form.get("web_server_engine") or "").strip(),
-    })
+    service.clear()
+    service.update(updated_service)
 
     store = _get_service_appid_store()
     try:
@@ -536,90 +603,45 @@ def new_service():
 
     form = request.form.to_dict()
     services = load_service_appids()
-    service_name = (form.get("service_name") or "").strip()
-    if not service_name:
-        logger.warning("SERVICEID MODULE - Service creation rejected actor=%s reason=missing_service_name", _pseudonymize_actor(actor))
-        from blueprints.crm_module import load_customers_file
-        return render_template(
-            "serviceid/submit_new.html",
-            error="Service name is required.",
-            loggedInTech=actor,
-            customers=load_customers_file(),
-            selected_customer_id=(form.get("customer_id") or "").strip(),
-            selected_customer_uuid=(form.get("customer_uuid") or "").strip(),
-        ), 400
-
-    raw_ports = (form.get("allocated_ports") or "").strip()
-    if raw_ports:
-        allocated_ports = [int(port.strip()) for port in raw_ports.split(",") if port.strip()]
-    else:
-        allocated_ports = []
-
-    service_id = generate_service_id(services)
-    customer_id = (form.get("customer_id") or "").strip()
-    customer_uuid = (form.get("customer_uuid") or "").strip()
-    if not customer_uuid and customer_id:
-        customer_uuid = _resolve_customer_uuid_from_id(customer_id)
-
-    now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-    service_rcon_port = form.get("service_rcon_port")
-    if service_rcon_port in (None, "", "null", "None"):
-        service_rcon_port = None
-    else:
-        try:
-            service_rcon_port = int(service_rcon_port)
-        except (TypeError, ValueError):
-            service_rcon_port = None
-
-    service_terminated_timestamp = form.get("service_terminated_timestamp")
-    if service_terminated_timestamp in ("", "null", "None"):
-        service_terminated_timestamp = None
-
-    new_record = {
+    new_record = normalize_service_record({
         "uuid": str(uuid.uuid4()),
-        "allocated_cpu_cores": float(form.get("allocated_cpu_cores") or 0.0),
-        "allocated_disk_gb": int(form.get("allocated_disk_gb") or 0),
-        "allocated_ports": allocated_ports,
-        "allocated_ram_mb": int(form.get("allocated_ram_mb") or 0),
-        "cluster_id": (form.get("cluster_id") or "").strip(),
-        "customer_id": customer_id,
-        "customer_uuid": customer_uuid,
-        "homepage_url": (form.get("homepage_url") or "").strip(),
-        "management_url": (form.get("management_url") or "").strip(),
-        "minecraft_version": (form.get("minecraft_version") or "").strip(),
-        "modpack_name": (form.get("modpack_name") or "").strip(),
-        "node_id": (form.get("node_id") or "").strip(),
-        "platform": (form.get("platform") or "").strip(),
-        "player_limit": int(form.get("player_limit") or 0),
-        "provisioning_status": (form.get("provisioning_status") or "pending").strip(),
-        "region": (form.get("region") or "").strip(),
-        "server_type": (form.get("server_type") or "").strip(),
-        "service_created_timestamp": form.get("service_created_timestamp") or now,
-        "service_id": service_id,
-        "service_ip": (form.get("service_ip") or "").strip(),
-        "service_ipv6": (form.get("service_ipv6") or "").strip(),
-        "service_name": service_name,
-        "service_provision_source": (form.get("service_provision_source") or "").strip(),
-        "service_rcon_port": service_rcon_port,
-        "service_rcon_pwd": (form.get("service_rcon_pwd") or "").strip(),
-        "service_sku": (form.get("service_sku") or "").strip(),
-        "service_status": (form.get("service_status") or "provisioning").strip(),
-        "service_subdomain": (form.get("service_subdomain") or "").strip(),
-        "service_terminated_timestamp": service_terminated_timestamp,
-        "service_type": (form.get("service_type") or "").strip(),
-        "service_updated_timestamp": form.get("service_updated_timestamp") or now,
-        "web_server_engine": (form.get("web_server_engine") or "").strip(),
-    }
+        "service_id": generate_service_id(services),
+    })
+    new_record, errors = _apply_validated_form(
+        new_record,
+        form,
+        actor,
+        is_new=True,
+    )
+    if errors:
+        logger.warning(
+            "SERVICEID MODULE - Service creation rejected actor=%s "
+            "invalid_fields=%s",
+            _pseudonymize_actor(actor),
+            sorted(errors),
+        )
+        return _service_form_error(actor, form, errors)
 
     services.append(new_record)
     store = _get_service_appid_store()
     try:
         store.save_all(services)
     except Exception:
-        logger.exception("SERVICEID MODULE - Service creation failed actor=%s service_id=%s service_name=%s", _pseudonymize_actor(actor), service_id, service_name)
+        logger.exception(
+            "SERVICEID MODULE - Service creation failed actor=%s "
+            "service_id=%s",
+            _pseudonymize_actor(actor),
+            new_record.get("service_id"),
+        )
         raise
 
     _sync_customer_service_links(new_record)
 
-    logger.info("SERVICEID MODULE - Service created actor=%s service_id=%s service_name=%s", _pseudonymize_actor(actor), service_id, service_name)
+    logger.info(
+        "SERVICEID MODULE - Service created actor=%s service_id=%s "
+        "service_name=%s",
+        _pseudonymize_actor(actor),
+        new_record.get("service_id"),
+        new_record.get("service_name"),
+    )
     return redirect(url_for("serviceid_module.serviceid_dashboard"))

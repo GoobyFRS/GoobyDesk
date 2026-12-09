@@ -204,21 +204,22 @@ def _terminate_customer_services(customer_uuid: str) -> None:
     if not customer_uuid:
         return
 
-    from blueprints.serviceid_module import _get_service_appid_store
+    from blueprints.serviceid_module import (
+        _get_service_appid_store,
+        load_service_appids,
+    )
+    from local_handlers.serviceid_schema import mark_service_terminated
     from datetime import datetime
 
     store = _get_service_appid_store()
-    services = store.load_all()
+    services = load_service_appids()
     changed = False
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     for service in services:
         if str(service.get("customer_uuid") or "") == customer_uuid:
             service["customer_uuid"] = ""
-            service["service_status"] = "terminated"
-            service["provisioning_status"] = "terminated"
-            service["service_terminated_timestamp"] = now
-            service["service_updated_timestamp"] = now
+            mark_service_terminated(service, now)
             changed = True
 
     if changed:
