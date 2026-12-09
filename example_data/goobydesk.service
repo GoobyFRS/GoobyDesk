@@ -28,6 +28,7 @@ WorkingDirectory=/var/www/GoobyDesk
 Environment="PATH=/var/www/GoobyDesk/venv/bin"
 Environment="PYTHONUNBUFFERED=1"
 ExecStart=/var/www/GoobyDesk/venv/bin/gunicorn \
+    --no-control-socket \
     --workers 3 \
     --bind unix:/run/GoobyDesk/goobydesk.sock \
     --access-logfile /var/log/GoobyDesk/access.log \

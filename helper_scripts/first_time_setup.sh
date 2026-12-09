@@ -248,7 +248,7 @@ Group=${RUNTIME_GROUP}
 WorkingDirectory=${TARGET_DIR}
 Environment="PATH=${TARGET_DIR}/venv/bin"
 Environment="PYTHONDONTWRITEBYTECODE=1"
-ExecStart=${TARGET_DIR}/venv/bin/gunicorn -w 3 -b 127.0.0.1:8000 app:app
+ExecStart=${TARGET_DIR}/venv/bin/gunicorn --no-control-socket -w 3 -b 127.0.0.1:8000 app:app
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
