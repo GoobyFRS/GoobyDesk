@@ -832,6 +832,143 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         with open(service_file, "r", encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), [])
 
+    def test_service_form_uses_schema_sections_and_profile_groups(self):
+        """The form renders registry sections and selectable app fields."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.get("/serviceid/submit-new")
+        body = response.get_data(as_text=True)
+
+        for title in (
+            "Service Identity",
+            "Support and Ownership",
+            "Infra and Hosting",
+            "Network and Connectivity",
+            "App and Service Configuration",
+            "Operational Status and Health",
+            "Maintenance and Lifecycle",
+        ):
+            self.assertIn(title, body)
+        section_positions = [
+            body.index(title)
+            for title in (
+                "Service Identity",
+                "Support and Ownership",
+                "Infra and Hosting",
+                "Network and Connectivity",
+                "App and Service Configuration",
+                "Operational Status and Health",
+                "Maintenance and Lifecycle",
+            )
+        ]
+        self.assertEqual(section_positions, sorted(section_positions))
+        self.assertIn('data-app-profile="minecraft"', body)
+        self.assertIn('name="app_rcon_password"', body)
+        self.assertIn('id="hosting_type"', body)
+        self.assertNotIn('name="server_type"', body)
+        self.assertIn('type="password"', body)
+        self.assertIn(
+            '<option value="other" selected>Other</option>',
+            body,
+        )
+        self.assertIn(
+            '<option value="unknown" selected>Unknown</option>',
+            body,
+        )
+        self.assertIn(
+            '<option value="pending" selected>Pending</option>',
+            body,
+        )
+
+    def test_service_profile_masks_and_exposes_secret_copy_control(self):
+        """Profile secrets are masked and copyable but not prefilled on edit."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        service = {
+            "uuid": "service-secret",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Secret Service",
+            "service_type": "game_server",
+            "app_profile": {
+                "profile": "minecraft",
+                "fields": {
+                    "rcon_password": "do-not-render-directly",
+                },
+            },
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        profile_response = self.client.get(
+            "/serviceid/profile/service-secret"
+        )
+        profile_body = profile_response.get_data(as_text=True)
+        self.assertIn("••••••••", profile_body)
+        self.assertIn(
+            'data-copy-value="do-not-render-directly"',
+            profile_body,
+        )
+        self.assertNotIn(
+            ">do-not-render-directly<",
+            profile_body,
+        )
+
+        edit_response = self.client.get(
+            "/serviceid/edit/service-secret"
+        )
+        edit_body = edit_response.get_data(as_text=True)
+        self.assertIn('name="app_rcon_password"', edit_body)
+        self.assertIn('type="password"', edit_body)
+        self.assertNotIn(
+            'value="do-not-render-directly"',
+            edit_body,
+        )
+
+    def test_service_dashboard_separates_health_and_provisioning(self):
+        """Dashboard renders independent health and deployment columns."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [{
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Dashboard Service",
+            "service_status": "degraded",
+            "provisioning_status": "provisioned",
+        }])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.get("/serviceid/")
+        body = response.get_data(as_text=True)
+
+        self.assertIn(">Health</th>", body)
+        self.assertIn(">Provisioning</th>", body)
+        self.assertIn("Degraded", body)
+        self.assertIn("provisioned", body)
+
     def test_service_edit_rejects_invalid_value_without_writing(self):
         """An invalid edit leaves the persisted legacy record untouched."""
         customer_file = os.path.join(self.temp_dir.name, "customers.json")

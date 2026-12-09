@@ -278,6 +278,10 @@ def _service_form_error(
         "serviceid/submit_new.html",
         error=message,
         errors=errors,
+        submitted_form=form,
+        sections=SECTIONS,
+        app_profiles=APP_PROFILES,
+        default_service=normalize_service_record({}),
         service=display_service if service else None,
         loggedInTech=actor,
         customers=load_customers_file(),
@@ -501,6 +505,8 @@ def service_profile(uuid):
     logger.info("SERVICEID MODULE - Service profile viewed actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
     return render_template(
         "serviceid/profile.html",
+        sections=SECTIONS,
+        app_profiles=APP_PROFILES,
         service=service,
         loggedInTech=actor,)
 
@@ -520,6 +526,8 @@ def edit_service(uuid):
         from blueprints.crm_module import load_customers_file
         return render_template(
             "serviceid/submit_new.html",
+            sections=SECTIONS,
+            app_profiles=APP_PROFILES,
             service=service,
             loggedInTech=actor,
             customers=load_customers_file(),
@@ -598,6 +606,9 @@ def new_service():
         from blueprints.crm_module import load_customers_file
         return render_template(
             "serviceid/submit_new.html",
+            sections=SECTIONS,
+            app_profiles=APP_PROFILES,
+            default_service=normalize_service_record({}),
             loggedInTech=actor,
             customers=load_customers_file(),)
 

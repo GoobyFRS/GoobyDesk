@@ -1,50 +1,4 @@
-{% macro format_label(value) -%}
-    {%- set raw = value | replace('_', ' ') | replace('-', ' ') -%}
-    {%- set words = raw.split() -%}
-    {%- for word in words -%}
-        {%- if word.lower() in ['uuid', 'id', 'ip', 'api', 'mfa', 'rcon', 'cpu', 'ram', 'sku', 'dns'] -%}
-            {{ word.upper() }}{%- if not loop.last %} {{- "" -}}{% endif %}
-        {%- else -%}
-            {{ word.title() }}{%- if not loop.last %} {{- "" -}}{% endif %}
-        {%- endif -%}
-    {%- endfor -%}
-{%- endmacro %}
-
-{% macro render_value(value) -%}
-    {% if value is mapping %}
-        {% if value %}
-            <dl class="profile-nested-list">
-                {% for key, nested_value in value.items() %}
-                    <dt>{{ format_label(key) }}</dt>
-                    <dd>{{ render_value(nested_value) }}</dd>
-                {% endfor %}
-            </dl>
-        {% else %}
-            <span class="text-muted">None</span>
-        {% endif %}
-    {% elif value is sequence and value is not string %}
-        {% if value %}
-            <ul class="profile-value-list">
-                {% for item in value %}
-                    <li>{{ render_value(item) }}</li>
-                {% endfor %}
-            </ul>
-        {% else %}
-            <span class="text-muted">None</span>
-        {% endif %}
-    {% elif value is sameas(true) %}
-        Yes
-    {% elif value is sameas(false) %}
-        No
-    {% elif value is none %}
-        <span class="text-muted">None</span>
-    {% elif value == '' %}
-        <span class="text-muted">Empty</span>
-    {% else %}
-        {{ value }}
-    {% endif %}
-{%- endmacro %}
-
+{% from "serviceid/_macros.html" import display_field %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -59,7 +13,7 @@
     <meta http-equiv="refresh" content="600">
     <link rel="preconnect" href="https://fonts.bunny.net/css">
     <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
+    <script src="{{ url_for('static', filename='main.js') }}" defer></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <title>{{ service.get('service_name', 'Service') }} - GoobyDesk ServiceID</title>
 </head>
@@ -68,15 +22,11 @@
         <div class="page-header">
             <div>
                 <div class="profile-name">
-                    <h2 class="card-title">{{ service.get('service_name', 'Unnamed Service') }}</h2>
-                    {% if service.get('service_status') %}
-                        <span class="badge badge-secondary">{{ service.get('service_status', 'Unknown') | capitalize }}</span>
-                    {% endif %}
-                    {% if service.get('provisioning_status') %}
-                        <span class="badge badge-info">{{ service.get('provisioning_status', 'Unknown') | capitalize }}</span>
-                    {% endif %}
+                    <h2 class="card-title">{{ service.get('service_name') or 'Unnamed Service' }}</h2>
+                    <span class="badge badge-secondary">Health: {{ service.get('service_status') | replace('_', ' ') | title }}</span>
+                    <span class="badge badge-info">Deployment: {{ service.get('provisioning_status') | replace('_', ' ') | title }}</span>
                 </div>
-                <p class="text-muted">{{ service.get('service_id', service.get('uuid', 'Unknown')) }}</p>
+                <p class="text-muted">{{ service.get('service_id') or service.get('uuid') or 'Unknown' }}</p>
             </div>
             <div class="page-header-actions">
                 <a href="{{ url_for('serviceid_module.edit_service', uuid=service.get('uuid')) }}" class="submit-btn warning-btn">Edit Service</a>
@@ -85,83 +35,32 @@
         </div>
 
         <div class="grid grid-2">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Ownership</h3></div>
-                <div class="card-body ticket-details">
-                    <p><strong>Service Name:</strong> {{ service.get('service_name') or '—' }}</p>
-                    <p><strong>Service SKU:</strong> {{ service.get('service_sku') or '—' }}</p>
-                    <p><strong>Customer ID:</strong>
-                        {% if service.get('customer_uuid') %}
-                            <a href="{{ url_for('crm_module.customer_profile', uuid=service.get('customer_uuid')) }}">{{ service.get('customer_id') or '—' }}</a>
+            {% for section in sections %}
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">{{ section.title }}</h3></div>
+                    <div class="card-body ticket-details">
+                        {% if section.key == 'application' %}
+                            {% set profile_key = service.get('app_profile', {}).get('profile', 'none') %}
+                            {% set profile = app_profiles.get(profile_key) %}
+                            <p><strong>Application Profile:</strong> {{ profile.label if profile else profile_key }}</p>
+                            {% if profile %}
+                                {% set profile_values = service.get('app_profile', {}).get('fields', {}) %}
+                                {% for field in profile.fields %}
+                                    {{ display_field(field, profile_values.get(field.key)) }}
+                                {% endfor %}
+                            {% endif %}
                         {% else %}
-                            {{ service.get('customer_id') or '—' }}
+                            {% for field in section.fields %}
+                                {% if field.key == 'customer_id' and service.get('customer_uuid') %}
+                                    <p><strong>Customer ID:</strong> <a href="{{ url_for('crm_module.customer_profile', uuid=service.get('customer_uuid')) }}">{{ service.get('customer_id') or '—' }}</a></p>
+                                {% else %}
+                                    {{ display_field(field, service.get(field.key)) }}
+                                {% endif %}
+                            {% endfor %}
                         {% endif %}
-                    </p>
-                    <p><strong>Customer UUID:</strong> {{ service.get('customer_uuid') or '—' }}</p>
+                    </div>
                 </div>
-            </div>
-
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">System Details</h3></div>
-                <div class="card-body ticket-details">
-                    <p><strong>Server Type:</strong> {{ service.get('server_type') or '—' }}</p>
-                    <p><strong>Service Type:</strong> {{ service.get('service_type') or service.get('type') or '—' }}</p>
-                    <p><strong>Service Status:</strong> {{ service.get('service_status') or service.get('status') or '—' }}</p>
-                    <p><strong>Platform:</strong> {{ service.get('platform') or '—' }}</p>
-                    <p><strong>Region ID:</strong> {{ service.get('region') or '—' }}</p>
-                    <p><strong>Cluster ID:</strong> {{ service.get('cluster_id') or '—' }}</p>
-                    <p><strong>Node ID:</strong> {{ service.get('node_id') or '—' }}</p>
-                    <p><strong>Service IPv4:</strong> {{ service.get('service_ip', service.get('ip_address')) or '—' }}</p>
-                    <p><strong>Service IPv6:</strong> {{ service.get('service_ipv6') or '—' }}</p>
-                    <p><strong>Service Subdomain:</strong> {{ service.get('service_subdomain') or '—' }}</p>
-                    <p><strong>Allocated CPU Cores:</strong> {{ service.get('allocated_cpu_cores') or 0 }}</p>
-                    <p><strong>Allocated RAM (MB):</strong> {{ service.get('allocated_ram_mb') or 0 }}</p>
-                    <p><strong>Allocated Disk (GB):</strong> {{ service.get('allocated_disk_gb') or 0 }}</p>
-                    <p><strong>Allocated Ports:</strong> {{ service.get('allocated_ports') | join(', ') if service.get('allocated_ports') else '—' }}</p>
-                </div>
-            </div>
-        </div>
-
-        <div class="grid grid-2">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Minecraft Details</h3></div>
-                <div class="card-body ticket-details">
-                    <p><strong>Minecraft Version:</strong> {{ service.get('minecraft_version') or '—' }}</p>
-                    <p><strong>RCON Port:</strong> {{ service.get('service_rcon_port') or '—' }}</p>
-                    <p><strong>RCON Password:</strong> {{ service.get('service_rcon_pwd') or '—' }}</p>
-                    <p><strong>Player Limit:</strong> {{ service.get('player_limit') or 0 }}</p>
-                    <p><strong>Modpack Name:</strong> {{ service.get('modpack_name') or '—' }}</p>
-                </div>
-            </div>
-
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Mumble Details</h3></div>
-                <div class="card-body ticket-details">
-                    <p class="text-muted">Placeholder</p>
-                </div>
-            </div>
-        </div>
-
-        <div class="grid grid-2">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Web Server Details</h3></div>
-                <div class="card-body ticket-details">
-                    <p><strong>Web Server Engine:</strong> {{ service.get('web_server_engine') or '—' }}</p>
-                    <p><strong>Homepage URL:</strong> {{ service.get('homepage_url') or '—' }}</p>
-                    <p><strong>Management URL:</strong> {{ service.get('management_url') or '—' }}</p>
-                </div>
-            </div>
-
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">State and Activities</h3></div>
-                <div class="card-body ticket-details">
-                    <p><strong>Provisioning Status:</strong> {{ service.get('provisioning_status') or '—' }}</p>
-                    <p><strong>Provision Source:</strong> {{ service.get('service_provision_source') or '—' }}</p>
-                    <p><strong>Created Timestamp:</strong> {{ service.get('service_created_timestamp') or service.get('created') or '—' }}</p>
-                    <p><strong>Updated Timestamp:</strong> {{ service.get('service_updated_timestamp') or service.get('updated') or '—' }}</p>
-                    <p><strong>Terminated Timestamp:</strong> {{ service.get('service_terminated_timestamp') or service.get('terminated') or '—' }}</p>
-                </div>
-            </div>
+            {% endfor %}
         </div>
 
         <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: {{ loggedInTech }} |
