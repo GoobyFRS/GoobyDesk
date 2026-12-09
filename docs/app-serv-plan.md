@@ -14,50 +14,40 @@ Organize routes in this order in their blueprints.
 
 ## Service ID
 
-Remove Service ID from...
+ServiceID records use schema version 2. The universal record is organized
+into seven stable sections:
 
-- Ownership
-Service Name
-Customer ID
-Customer UUID
-Service SKU
+1. Service Identity
+1. Support and Ownership
+1. Infra and Hosting
+1. Network and Connectivity
+1. App and Service Configuration
+1. Operational Status and Health
+1. Maintenance and Lifecycle
 
-- System Details
-Server Type
-Service Type
-Service Status
-Platform (Drop Down) [Local, AWS, GCP, Linode, Oracle, Other]
-Region ID
-Cluster ID
-Node ID
-Service IP
-Service Subdomain
-Allocated CPU Cores
-Allocated RAM (MB)
-Allocated Disk (GB)
-Allocated Ports
+`service_status` records health (`operational`, `degraded`, `maintenance`,
+`outage`, or `unknown`). `provisioning_status` separately records deployment
+lifecycle (`pending`, `in_progress`, `provisioned`, `failed`, or `terminated`).
+A terminated record has either the `terminated` deployment state or a
+`service_terminated_timestamp`.
 
-- Minecraft Details
-Minecraft Version
-RCON Port
-RCON Password
-Player Limit
-Modpack Name
+Application-specific values live under `app_profile.profile` and
+`app_profile.fields`. The initial profiles are `none`, `minecraft`, `mumble`,
+and `web_server`. The declarative schema is in
+`local_handlers/serviceid_schema.py`; UI fields and validation are generated
+from that registry.
 
-- Mumble Details
-Placeholder
+Existing flat and nested records are normalized on read. Operators can migrate
+the backing JSON file in place with:
 
-- Web Server Details
-Web Server Engine
-Homepage URL
-Management URL
+```shell
+python3 helper_scripts/migrate_serviceid.py
+python3 helper_scripts/migrate_serviceid.py --apply
+```
 
-- State and Activities
-Provisioning Status
-Provision Source
-Created Timestamp
-Updated Timestamp
-Terminated Timestamp
+The default is a dry run. `--apply` creates a timestamped backup before
+writing, preserves unrecognized values under `legacy_extra`, and is
+idempotent. See `docs/serviceid-profiles.md` for profile extension guidance.
 
 ## Application ID
 

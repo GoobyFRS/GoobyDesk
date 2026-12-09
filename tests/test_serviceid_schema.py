@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import copy
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
+from helper_scripts.migrate_serviceid import migrate_serviceid
 from local_handlers.serviceid_schema import (
     is_terminated,
     mark_service_terminated,
@@ -67,13 +69,30 @@ class ServiceIdNormalizationTests(unittest.TestCase):
 
     def test_normalizes_seed_shaped_record(self):
         """Nested seed sections flatten without losing unknown values."""
-        seed_path = (
-            Path(__file__).resolve().parents[1]
-            / "example_data"
-            / "seed_serviceid.json"
-        )
-        with seed_path.open(encoding="utf-8") as seed_file:
-            raw = json.load(seed_file)[0]
+        raw = {
+            "uuid": "nested-service",
+            "name": "Nested Server",
+            "type": "minecraft",
+            "status": "active",
+            "hostname": "nested.example.test",
+            "ipv6_address": "2001:db8::10",
+            "resources": {
+                "cpu_cores": 2,
+                "memory_mb": 4096,
+                "disk_gb": 50,
+            },
+            "minecraft": {
+                "version": "1.21.8",
+                "mod_loader": "fabric",
+                "query_enabled": False,
+            },
+            "monitoring": {
+                "enabled": True,
+                "backup_enabled": True,
+                "last_backup": "2026-07-15T03:00:01Z",
+            },
+            "billing": {"currency": "USD"},
+        }
         raw["resources"]["io_limit"] = 100
         raw["minecraft"]["query_enabled"] = False
         raw["monitoring"]["last_backup"] = "2026-07-15T03:00:01Z"
@@ -331,6 +350,97 @@ class ServiceIdLifecycleTests(unittest.TestCase):
             service["service_updated_timestamp"],
             "2026-12-09T16:00:00Z",
         )
+
+
+class ServiceIdMigrationTests(unittest.TestCase):
+    """Cover safe, idempotent ServiceID file migration."""
+
+    def setUp(self):
+        """Create an isolated legacy ServiceID file."""
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.path = (
+            Path(self.temporary_directory.name) / "serviceid.json"
+        )
+        self.legacy = [{
+            "uuid": "service-legacy",
+            "service_id": "SRV-2026-0001",
+            "name": "Legacy Server",
+            "type": "minecraft",
+            "status": "active",
+            "server_type": "bare_metal",
+            "ip_address": "192.0.2.50",
+            "minecraft_version": "1.21.8",
+            "player_limit": 12,
+            "operator_note": "preserve",
+        }]
+        self.path.write_text(
+            json.dumps(self.legacy, indent=4),
+            encoding="utf-8",
+        )
+
+    def test_dry_run_does_not_write(self):
+        """Dry-run reports work without changing the source file."""
+        original = self.path.read_bytes()
+
+        changed_count = migrate_serviceid(self.path)
+
+        self.assertEqual(changed_count, 1)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(list(self.path.parent.glob("*.bak.json")), [])
+
+    def test_apply_backs_up_preserves_unknowns_and_is_idempotent(self):
+        """Apply backs up, normalizes once, and is a no-op on rerun."""
+        original = self.path.read_text(encoding="utf-8")
+
+        first_count = migrate_serviceid(self.path, dry_run=False)
+
+        self.assertEqual(first_count, 1)
+        backups = list(self.path.parent.glob("*.bak.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), original)
+        migrated = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(migrated[0]["schema_version"], 2)
+        self.assertEqual(migrated[0]["service_name"], "Legacy Server")
+        self.assertEqual(
+            migrated[0]["legacy_extra"]["operator_note"],
+            "preserve",
+        )
+        first_migration = self.path.read_bytes()
+
+        second_count = migrate_serviceid(self.path, dry_run=False)
+
+        self.assertEqual(second_count, 0)
+        self.assertEqual(self.path.read_bytes(), first_migration)
+        self.assertEqual(
+            len(list(self.path.parent.glob("*.bak.json"))),
+            1,
+        )
+
+    def test_invalid_payload_fails_before_any_write(self):
+        """A non-record list member prevents all migration writes."""
+        self.path.write_text(
+            json.dumps([self.legacy[0], "invalid"]),
+            encoding="utf-8",
+        )
+        original = self.path.read_bytes()
+
+        with self.assertRaises(TypeError):
+            migrate_serviceid(self.path, dry_run=False)
+
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(list(self.path.parent.glob("*.bak.json")), [])
+
+    def test_example_seed_is_already_schema_v2(self):
+        """The installer seed is canonical and normalization is a no-op."""
+        seed_path = (
+            Path(__file__).resolve().parents[1]
+            / "example_data"
+            / "seed_serviceid.json"
+        )
+        records = json.loads(seed_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(normalize_service_record(records[0]), records[0])
 
 
 if __name__ == "__main__":
