@@ -1,8 +1,6 @@
 name: Deploy
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 # Only one deploy at a time; never cancel a deploy mid-flight.
