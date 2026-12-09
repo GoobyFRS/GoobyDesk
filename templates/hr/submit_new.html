@@ -388,14 +388,15 @@
                 </div>
             </section>
 
-            <div class="form-actions">
-                <button type="submit" class="submit-btn">{% if employee %}Save Changes{% else %}Create Employee{% endif %}</button>
+            <div class="form-actions record-actions">
+                <button type="submit" class="submit-btn record-action">{% if employee %}Save Changes{% else %}Create Employee{% endif %}</button>
                 {% if employee %}
-                <button type="submit" class="submit-btn danger-btn" formaction="{{ url_for('hr_module.delete_employee', uuid=employee.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this employee record? This cannot be undone.');">Delete Record</button>
+                <button type="submit" class="submit-btn danger-btn record-action" formaction="{{ url_for('hr_module.delete_employee', uuid=employee.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this employee record? This cannot be undone.');">Delete Record</button>
                 {% endif %}
-                <a href="{% if employee %}{{ url_for('hr_module.employee_profile', uuid=employee.get('uuid')) }}{% else %}{{ url_for('hr_module.hr_dashboard') }}{% endif %}" class="secondary-btn">Cancel</a>
+                <button type="submit" class="secondary-btn record-action" form="employee-cancel-form" formnovalidate>Cancel</button>
             </div>
         </form>
+        <form id="employee-cancel-form" method="get" action="{% if employee %}{{ url_for('hr_module.employee_profile', uuid=employee.get('uuid')) }}{% else %}{{ url_for('hr_module.hr_dashboard') }}{% endif %}"></form>
     </main>
 </body>
 </html>
