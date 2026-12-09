@@ -97,6 +97,102 @@ class BlueprintRouteTests(unittest.TestCase):
         self.assertTrue(hasattr(appid_module, "bulk_update_appids"))
         self.assertIn("/appid/", str(self.app.url_map))
 
+
+class FormActionConsistencyTests(BlueprintRouteTests):
+    """Validate record form action controls use one native button pattern."""
+
+    def _assert_cancel_action(self, response, form_id, destination):
+        """Assert a Cancel button is owned by its separate GET form."""
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="form-actions record-actions"', body)
+        self.assertIn(f'form="{form_id}" formnovalidate>Cancel</button>', body)
+        self.assertIn(
+            f'<form id="{form_id}" method="get" action="{destination}"></form>',
+            body,
+        )
+        self.assertNotIn(">Cancel</a>", body)
+
+    def test_record_forms_use_native_cancel_actions(self):
+        """Record forms should use equal action controls and safe GET cancellation."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        hr_file = os.path.join(self.temp_dir.name, "hr.json")
+        auth_file = os.path.join(self.temp_dir.name, "employees.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        customer = {
+            "uuid": "customer-123",
+            "customer_id": "CID-2026-0001",
+            "first_name": "Alice",
+            "last_name": "Customer",
+            "email": "alice@example.com",
+        }
+        employee = {
+            "uuid": "employee-123",
+            "employee_id": "EMP-2026-0001",
+            "first_name": "Bob",
+            "last_name": "Employee",
+            "email": "bob@example.com",
+        }
+        service = {
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Hosted Service",
+        }
+        self._write_json(customer_file, [customer])
+        self._write_json(hr_file, [employee])
+        self._write_json(auth_file, [])
+        self._write_json(service_file, [service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "hr_file": hr_file,
+                "employee_auth_file": auth_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+
+        self._set_auth_session()
+        cancel_cases = [
+            ("/crm/submit-new", "customer-cancel-form", "/crm/"),
+            (
+                "/crm/customer/customer-123/edit",
+                "customer-cancel-form",
+                "/crm/profile/customer-123",
+            ),
+            ("/serviceid/submit-new", "service-cancel-form", "/serviceid/"),
+            (
+                "/serviceid/edit/service-123",
+                "service-cancel-form",
+                "/serviceid/profile/service-123",
+            ),
+            (
+                "/serviceid/import/csv",
+                "service-import-cancel-form",
+                "/serviceid/",
+            ),
+            ("/changes/submit-new", "change-cancel-form", "/changes/"),
+        ]
+        for path, form_id, destination in cancel_cases:
+            with self.subTest(path=path):
+                self._assert_cancel_action(
+                    self.client.get(path),
+                    form_id,
+                    destination,
+                )
+
+        self._set_auth_session(username="hradmin", roles=["hr_technician"])
+        self._assert_cancel_action(
+            self.client.get("/hr/employee/submit-new"),
+            "employee-cancel-form",
+            "/hr/",
+        )
+        self._assert_cancel_action(
+            self.client.get("/hr/employee/employee-123/edit"),
+            "employee-cancel-form",
+            "/hr/employee/employee-123",
+        )
+
+
 class ApiBlueprintTests(BlueprintRouteTests):
     """Validate the public API ingress endpoints."""
 
