@@ -50,7 +50,8 @@
                             <th scope="col">Service ID</th>
                             <th scope="col">Service Name</th>
                             <th scope="col">Type</th>
-                            <th scope="col">Status</th>
+                            <th scope="col">Health</th>
+                            <th scope="col">Provisioning</th>
                             <th scope="col">Customer ID</th>
                         </tr>
                     </thead>
@@ -66,10 +67,23 @@
                                 {{ service.get('service_id') or service.get('app_id') or service.get('id') or 'N/A' }}
                                 {% endif %}
                             </td>
-                            <td>{{ service.get('service_name') or service.get('name') or '—' }}</td>
-                            <td>{{ service.get('service_type') or service.get('type') or '—' }}</td>
+                            <td>{{ service.get('service_name') or '—' }}</td>
+                            <td>{{ service.get('service_type') or '—' }}</td>
                             <td>
-                                {% set prov_status = service.get('provisioning_status') or service.get('status') or 'Unknown' %}
+                                {% set health = service.get('service_status') or 'unknown' %}
+                                {% if health == 'operational' %}
+                                    {% set health_class = 'success' %}
+                                {% elif health in ['degraded', 'maintenance'] %}
+                                    {% set health_class = 'warning' %}
+                                {% elif health == 'outage' %}
+                                    {% set health_class = 'danger' %}
+                                {% else %}
+                                    {% set health_class = 'secondary' %}
+                                {% endif %}
+                                <span class="badge badge-{{ health_class }}">{{ health | replace('_', ' ') | title }}</span>
+                            </td>
+                            <td>
+                                {% set prov_status = service.get('provisioning_status') or 'unknown' %}
                                 {% set prov_key = prov_status|string|lower|replace('-', '_')|replace(' ', '_') %}
                                 {% if prov_key in ['provisioned', 'active'] %}
                                     {% set prov_class = 'success' %}
@@ -94,7 +108,7 @@
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="5" class="text-muted">No service records found.</td>
+                            <td colspan="6" class="text-muted">No service records found.</td>
                         </tr>
                         {% endfor %}
                     </tbody>

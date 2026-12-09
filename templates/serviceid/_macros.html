@@ -1,0 +1,108 @@
+{% macro field_value(field, service, submitted_form={}) -%}
+    {%- if submitted_form and field.key in submitted_form -%}
+        {{- submitted_form.get(field.key, '') -}}
+    {%- elif service -%}
+        {{- service.get(field.key, '') or '' -}}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro field_error(field, errors={}) -%}
+    {%- if errors and field.key in errors -%}
+        <span class="text-danger field-error">{{ errors[field.key] }}</span>
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro field_input(field, service, submitted_form={}, errors={}) -%}
+    {%- set current_value = submitted_form.get(field.key, service.get(field.key, '') if service else '') -%}
+    {%- set input_id = field.key -%}
+    <div class="serviceid-field">
+        <label for="{{ input_id }}">{{ field.label }}{% if field.required %} *{% endif %}</label>
+        {% if field.kind == 'textarea' %}
+            <textarea
+                id="{{ input_id }}"
+                name="{{ field.key }}"
+                maxlength="{{ field.max_length }}"
+                {% if field.required %}required{% endif %}
+            >{{ current_value }}</textarea>
+        {% elif field.kind == 'enum' %}
+            <select id="{{ input_id }}" name="{{ field.key }}" {% if field.required %}required{% endif %}>
+                <option value="">Select...</option>
+                {% for choice, label in field.choices %}
+                    <option value="{{ choice }}" {% if current_value == choice %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        {% elif field.kind == 'bool' %}
+            <input
+                type="checkbox"
+                id="{{ input_id }}"
+                name="{{ field.key }}"
+                value="true"
+                {% if current_value in [true, 'true', '1', 'on', 'yes'] %}checked{% endif %}
+            >
+            <input type="hidden" name="{{ field.key }}" value="false">
+        {% elif field.kind in ['tags', 'ports'] %}
+            <input
+                type="text"
+                id="{{ input_id }}"
+                name="{{ field.key }}"
+                value="{% if current_value is sequence and current_value is not string %}{{ current_value | join(', ') }}{% else %}{{ current_value }}{% endif %}"
+                placeholder="{% if field.kind == 'ports' %}25565, 25575{% else %}managed, critical{% endif %}"
+                maxlength="{{ field.max_length }}"
+            >
+        {% elif field.kind in ['int', 'float'] %}
+            <input
+                type="number"
+                id="{{ input_id }}"
+                name="{{ field.key }}"
+                value="{{ current_value }}"
+                {% if field.kind == 'float' %}step="any"{% else %}step="1"{% endif %}
+                {% if field.min_value is not none %}min="{{ field.min_value }}"{% endif %}
+                {% if field.max_value is not none %}max="{{ field.max_value }}"{% endif %}
+            >
+        {% elif field.kind == 'datetime' %}
+            <input
+                type="datetime-local"
+                id="{{ input_id }}"
+                value="{{ (current_value or '')[:16] }}"
+                disabled
+            >
+        {% else %}
+            <input
+                type="{{ 'password' if field.kind == 'secret' else 'email' if field.kind == 'email' else 'text' }}"
+                id="{{ input_id }}"
+                name="{{ field.key }}" value="{% if field.kind != 'secret' %}{{ current_value }}{% endif %}"
+                maxlength="{{ field.max_length }}"
+                {% if field.kind == 'secret' %}autocomplete="new-password" placeholder="Leave blank to keep current value"{% endif %}
+                {% if field.required %}required{% endif %}
+                {% if field.readonly %}readonly{% endif %}
+            >
+        {% endif %}
+        {{ field_error(field, errors) }}
+    </div>
+{%- endmacro %}
+
+{% macro display_field(field, value) -%}
+    {% if field.kind == 'secret' %}
+        <p><strong>{{ field.label }}:</strong>
+            {% if value %}
+                <span aria-label="Secret value is hidden">••••••••</span>
+                <button
+                    type="button"
+                    class="secondary-btn"
+                    data-copy-value="{{ value }}"
+                    aria-label="Copy {{ field.label }}"
+                >Copy</button>
+            {% else %}
+                —
+            {% endif %}
+        </p>
+    {% elif field.kind == 'bool' %}
+        <p><strong>{{ field.label }}:</strong> {{ 'Yes' if value else 'No' }}</p>
+    {% elif field.kind in ['tags', 'ports'] %}
+        <p><strong>{{ field.label }}:</strong> {{ value | join(', ') if value else '—' }}</p>
+    {% elif value in [none, ''] %}
+        <p><strong>{{ field.label }}:</strong> —</p>
+    {% else %}
+        <p><strong>{{ field.label }}:</strong> {{ value }}</p>
+    {% endif %}
+{%- endmacro %}

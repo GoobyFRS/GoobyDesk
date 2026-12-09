@@ -102,6 +102,20 @@
     gap: 0 20px;
 }
 
+.serviceid-field {
+    margin-bottom: 12px;
+}
+
+.field-error {
+    display: block;
+    color: var(--danger);
+    margin-top: 4px;
+}
+
+.app-profile-fields {
+    margin-top: 16px;
+}
+
 .media-request-form {
     max-width: 640px;
     margin: 0 auto 15px;

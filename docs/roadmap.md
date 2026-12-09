@@ -13,7 +13,7 @@
 - Pick `closure_date` or `ticket_resolved_timestamp`
 - Create APPID Module
 - Move some APPID fields from ServiceID
-- Update ServiceID input data
+- [x] Update ServiceID input data
 - Add method of changing a tickets queue
 - Add a method of escalation
 - Implement login MFA
