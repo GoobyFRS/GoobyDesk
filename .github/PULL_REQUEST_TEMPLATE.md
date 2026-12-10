@@ -2,7 +2,19 @@
 
 ## Summary
 
-[Describe what this PR does, why it was done, and any related issues. Must have 2x measurable acceptance criteria.]
+[Describe what changed and why it changed.]
+
+## Planning Issue
+
+[Link the Change Plan issue for this work.]
+
+## Expected Outcome
+
+[Describe the observable result this PR is intended to deliver.]
+
+## Acceptance Criteria Coverage
+
+[List each measurable acceptance criterion from the planning issue and explain how this PR satisfies it.]
 
 ### Type of Change
 
@@ -18,6 +30,10 @@
 ### Deleted Files
 
 [List the files deleted in this PR. Why?]
+
+## Validation
+
+[List each exact test, lint, build, or manual verification command and its result. If a check was not run, explain why.]
 
 ## 🤖 AI-Generated Changes (If Applicable)
 
