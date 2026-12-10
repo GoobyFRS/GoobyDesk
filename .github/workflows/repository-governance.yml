@@ -1,0 +1,67 @@
+name: Repository Governance
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate-change-governance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR planning and metadata
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from datetime import datetime, timezone
+
+          body = os.environ.get("PR_BODY") or ""
+          if not re.search(r"(?:https://github\.com/[^/\s]+/[^/\s]+/issues/\d+|#\d+)", body):
+              raise SystemExit("PR must link a planning issue.")
+
+          base_ref = os.environ["BASE_REF"]
+          base_readme = subprocess.check_output(
+              ["git", "show", f"origin/{base_ref}:README.md"], text=True
+          )
+          current_readme = open("README.md", encoding="utf-8").read()
+
+          version_pattern = re.compile(r"\*\*Current Version:\*\*\s+v(\d+)\.(\d+)\.(\d+)")
+          base_match = version_pattern.search(base_readme)
+          current_match = version_pattern.search(current_readme)
+          if not base_match or not current_match:
+              raise SystemExit("README.md must contain a parseable current version.")
+
+          base_version = tuple(map(int, base_match.groups()))
+          current_version = tuple(map(int, current_match.groups()))
+          expected_version = (base_version[0], base_version[1], base_version[2] + 1)
+          if current_version != expected_version:
+              raise SystemExit(
+                  f"README.md version must increase from {base_version} "
+                  f"to exactly {expected_version}; found {current_version}."
+              )
+
+          revision_match = re.search(
+              r"\*\*Revision Date:\*\*\s+(\d{4}\.\d{2}\.\d{2})", current_readme
+          )
+          expected_date = datetime.now(timezone.utc).strftime("%Y.%m.%d")
+          if not revision_match or revision_match.group(1) != expected_date:
+              raise SystemExit(
+                  f"README.md revision date must be the current UTC date {expected_date}."
+              )
+
+          print("Planning issue link, patch version increment, and revision date are valid.")
+          PY
