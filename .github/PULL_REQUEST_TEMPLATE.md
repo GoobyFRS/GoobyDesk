@@ -28,7 +28,7 @@
 ## Pre-Submit Checklist
 
 - [ ] I have reviewed my own code and diff.
-- [ ] I have ensured that all measurable acceptance criteria are met.
-- [ ] Tests and Lint checks have been written, run, and passed.
+- [ ] I have ensured that the defined measurable acceptance criteria are met.
+- [ ] Tests and Lint checks have been written, run, and passed; or otherwise manually verified.
 - [ ] Documentation has been updated if necessary.
 - [ ] This PR is directly linked to a GitHub Issue.
