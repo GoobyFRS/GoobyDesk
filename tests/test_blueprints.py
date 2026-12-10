@@ -97,6 +97,102 @@ class BlueprintRouteTests(unittest.TestCase):
         self.assertTrue(hasattr(appid_module, "bulk_update_appids"))
         self.assertIn("/appid/", str(self.app.url_map))
 
+
+class FormActionConsistencyTests(BlueprintRouteTests):
+    """Validate record form action controls use one native button pattern."""
+
+    def _assert_cancel_action(self, response, form_id, destination):
+        """Assert a Cancel button is owned by its separate GET form."""
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="form-actions record-actions"', body)
+        self.assertIn(f'form="{form_id}" formnovalidate>Cancel</button>', body)
+        self.assertIn(
+            f'<form id="{form_id}" method="get" action="{destination}"></form>',
+            body,
+        )
+        self.assertNotIn(">Cancel</a>", body)
+
+    def test_record_forms_use_native_cancel_actions(self):
+        """Record forms should use equal action controls and safe GET cancellation."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        hr_file = os.path.join(self.temp_dir.name, "hr.json")
+        auth_file = os.path.join(self.temp_dir.name, "employees.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        customer = {
+            "uuid": "customer-123",
+            "customer_id": "CID-2026-0001",
+            "first_name": "Alice",
+            "last_name": "Customer",
+            "email": "alice@example.com",
+        }
+        employee = {
+            "uuid": "employee-123",
+            "employee_id": "EMP-2026-0001",
+            "first_name": "Bob",
+            "last_name": "Employee",
+            "email": "bob@example.com",
+        }
+        service = {
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Hosted Service",
+        }
+        self._write_json(customer_file, [customer])
+        self._write_json(hr_file, [employee])
+        self._write_json(auth_file, [])
+        self._write_json(service_file, [service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "hr_file": hr_file,
+                "employee_auth_file": auth_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+
+        self._set_auth_session()
+        cancel_cases = [
+            ("/crm/submit-new", "customer-cancel-form", "/crm/"),
+            (
+                "/crm/customer/customer-123/edit",
+                "customer-cancel-form",
+                "/crm/profile/customer-123",
+            ),
+            ("/serviceid/submit-new", "service-cancel-form", "/serviceid/"),
+            (
+                "/serviceid/edit/service-123",
+                "service-cancel-form",
+                "/serviceid/profile/service-123",
+            ),
+            (
+                "/serviceid/import/csv",
+                "service-import-cancel-form",
+                "/serviceid/",
+            ),
+            ("/changes/submit-new", "change-cancel-form", "/changes/"),
+        ]
+        for path, form_id, destination in cancel_cases:
+            with self.subTest(path=path):
+                self._assert_cancel_action(
+                    self.client.get(path),
+                    form_id,
+                    destination,
+                )
+
+        self._set_auth_session(username="hradmin", roles=["hr_technician"])
+        self._assert_cancel_action(
+            self.client.get("/hr/employee/submit-new"),
+            "employee-cancel-form",
+            "/hr/",
+        )
+        self._assert_cancel_action(
+            self.client.get("/hr/employee/employee-123/edit"),
+            "employee-cancel-form",
+            "/hr/employee/employee-123",
+        )
+
+
 class ApiBlueprintTests(BlueprintRouteTests):
     """Validate the public API ingress endpoints."""
 
@@ -145,10 +241,13 @@ class ChangesBlueprintTests(BlueprintRouteTests):
 
         dashboard_response = self.client.get("/changes/")
         self.assertEqual(dashboard_response.status_code, 200)
+        with self.client.session_transaction() as session:
+            csrf_token = session["change_csrf_token"] = "test-csrf-token"
 
         create_response = self.client.post(
             "/changes/submit-new",
             data={
+                "csrf_token": csrf_token,
                 "change_short_description": "Patch firewall rules",
                 "change_description": "Allow new VPN access.",
                 "implement_plan": "Apply config and verify connectivity.",
@@ -165,6 +264,7 @@ class ChangesBlueprintTests(BlueprintRouteTests):
             change_records = json.load(handle)
         self.assertEqual(len(change_records), 1)
         self.assertEqual(change_records[0]["change_short_description"], "Patch firewall rules")
+        self.assertEqual(change_records[0]["change_status"], "submitted")
 
 class CrmBlueprintTests(BlueprintRouteTests):
     """Validate the CRM customer dashboard and creation workflow."""
@@ -243,8 +343,9 @@ class CrmBlueprintTests(BlueprintRouteTests):
         self.assertEqual(customers, [])
         self.assertEqual(len(services), 1)
         self.assertEqual(services[0]["customer_uuid"], "")
-        self.assertEqual(services[0]["service_status"], "terminated")
+        self.assertEqual(services[0]["service_status"], "unknown")
         self.assertEqual(services[0]["provisioning_status"], "terminated")
+        self.assertTrue(services[0]["service_terminated_timestamp"])
 
     def test_crm_export_csv(self):
         """The CRM export endpoint should return a CSV download for all customers."""
@@ -637,9 +738,20 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         with open(service_file, "r", encoding="utf-8") as handle:
             services = json.load(handle)
         self.assertEqual(len(services), 1)
+        self.assertEqual(services[0]["schema_version"], 2)
         self.assertEqual(services[0]["service_name"], "Test Service")
         self.assertEqual(services[0]["service_ip"], "192.0.2.10")
         self.assertEqual(services[0]["service_ipv6"], "2001:db8::10")
+        self.assertEqual(services[0]["service_status"], "unknown")
+        self.assertEqual(services[0]["provisioning_status"], "pending")
+        self.assertEqual(
+            services[0]["app_profile"]["profile"],
+            "minecraft",
+        )
+        self.assertEqual(
+            services[0]["app_profile"]["fields"]["player_limit"],
+            10,
+        )
         profile_response = self.client.get(f"/serviceid/profile/{services[0]['uuid']}")
         self.assertIn("Service IPv4:</strong> 192.0.2.10", profile_response.get_data(as_text=True))
         self.assertIn("Service IPv6:</strong> 2001:db8::10", profile_response.get_data(as_text=True))
@@ -689,6 +801,237 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertEqual(services[0]["allocated_ports"], [25565, 25575])
         self.assertEqual(services[0]["service_ip"], "192.0.2.10")
         self.assertEqual(services[0]["service_ipv6"], "2001:db8::10")
+
+    def test_service_form_rejects_invalid_values_without_writing(self):
+        """Malformed form values return 400 and leave storage unchanged."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.post(
+            "/serviceid/submit-new",
+            data={
+                "service_name": "Broken Service",
+                "service_ip": "999.0.0.1",
+                "allocated_ports": "70000",
+                "homepage_url": "javascript:alert(1)",
+                "service_status": "unrecognized",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        body = response.get_data(as_text=True)
+        self.assertIn("service_ip", body)
+        self.assertIn("allocated_ports", body)
+        self.assertIn("homepage_url", body)
+        self.assertIn("service_status", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
+
+    def test_service_form_uses_schema_sections_and_profile_groups(self):
+        """The form renders registry sections and selectable app fields."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.get("/serviceid/submit-new")
+        body = response.get_data(as_text=True)
+
+        for title in (
+            "Service Identity",
+            "Support and Ownership",
+            "Infra and Hosting",
+            "Network and Connectivity",
+            "App and Service Configuration",
+            "Operational Status and Health",
+            "Maintenance and Lifecycle",
+        ):
+            self.assertIn(title, body)
+        section_positions = [
+            body.index(title)
+            for title in (
+                "Service Identity",
+                "Support and Ownership",
+                "Infra and Hosting",
+                "Network and Connectivity",
+                "App and Service Configuration",
+                "Operational Status and Health",
+                "Maintenance and Lifecycle",
+            )
+        ]
+        self.assertEqual(section_positions, sorted(section_positions))
+        self.assertIn('data-app-profile="minecraft"', body)
+        self.assertIn('name="app_rcon_password"', body)
+        self.assertIn('id="hosting_type"', body)
+        self.assertNotIn('name="server_type"', body)
+        self.assertIn('type="password"', body)
+        self.assertIn(
+            '<option value="other" selected>Other</option>',
+            body,
+        )
+        self.assertIn(
+            '<option value="unknown" selected>Unknown</option>',
+            body,
+        )
+        self.assertIn(
+            '<option value="pending" selected>Pending</option>',
+            body,
+        )
+
+    def test_service_profile_masks_and_exposes_secret_copy_control(self):
+        """Profile secrets are masked and copyable but not prefilled on edit."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        service = {
+            "uuid": "service-secret",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Secret Service",
+            "service_type": "game_server",
+            "app_profile": {
+                "profile": "minecraft",
+                "fields": {
+                    "rcon_password": "do-not-render-directly",
+                },
+            },
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        profile_response = self.client.get(
+            "/serviceid/profile/service-secret"
+        )
+        profile_body = profile_response.get_data(as_text=True)
+        self.assertIn("••••••••", profile_body)
+        self.assertIn(
+            'data-copy-value="do-not-render-directly"',
+            profile_body,
+        )
+        self.assertNotIn(
+            ">do-not-render-directly<",
+            profile_body,
+        )
+
+        edit_response = self.client.get(
+            "/serviceid/edit/service-secret"
+        )
+        edit_body = edit_response.get_data(as_text=True)
+        self.assertIn('name="app_rcon_password"', edit_body)
+        self.assertIn('type="password"', edit_body)
+        self.assertNotIn(
+            'value="do-not-render-directly"',
+            edit_body,
+        )
+
+    def test_service_dashboard_separates_health_and_provisioning(self):
+        """Dashboard renders independent health and deployment columns."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [{
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Dashboard Service",
+            "service_status": "degraded",
+            "provisioning_status": "provisioned",
+        }])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.get("/serviceid/")
+        body = response.get_data(as_text=True)
+
+        self.assertIn(">Health</th>", body)
+        self.assertIn(">Provisioning</th>", body)
+        self.assertIn("Degraded", body)
+        self.assertIn("provisioned", body)
+
+    def test_service_edit_rejects_invalid_value_without_writing(self):
+        """An invalid edit leaves the persisted legacy record untouched."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        original_service = {
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Existing Service",
+            "service_ip": "192.0.2.20",
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [original_service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.post(
+            "/serviceid/edit/service-123",
+            data={"service_ip": "not-an-address"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [original_service])
+
+    def test_service_csv_import_rejects_invalid_row_without_writing(self):
+        """CSV row validation reports errors and does not persist the row."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+        csv_payload = io.BytesIO(
+            (
+                "service_name,service_ip,allocated_ports,homepage_url\n"
+                "Invalid Service,999.0.0.1,70000,javascript:alert(1)\n"
+            ).encode("utf-8")
+        )
+
+        response = self.client.post(
+            "/serviceid/import/csv",
+            data={"csv_file": (csv_payload, "invalid.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Row 2:", response.get_data(as_text=True))
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
 
     def test_service_address_edit_and_legacy_ipv4(self):
         """Legacy IPv4 records remain visible while both address fields can be edited."""

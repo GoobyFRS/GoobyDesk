@@ -69,6 +69,30 @@ class JsonStore:
 
         return data
 
+    def read_strict(self, default: Any | None = None) -> Any:
+        """Read JSON without replacing malformed data with a fallback.
+
+        Args:
+            default: Value returned only when the file does not exist.
+
+        Returns:
+            The validated JSON payload.
+
+        Raises:
+            OSError: The file cannot be read.
+            json.JSONDecodeError: The file contains invalid JSON.
+            ValueError: The top-level payload fails the configured validator.
+        """
+        if not self.path.exists():
+            return self._make_default(default)
+
+        with self.path.open("r", encoding="utf-8") as source_file:
+            data = json.load(source_file)
+
+        if self._validator and not self._validator(data):
+            raise ValueError(f"JSON validation failed for {self.path}.")
+        return data
+
     def write(self, data: Any) -> None:
         """Write JSON payload atomically."""
         self.atomic_write(data)

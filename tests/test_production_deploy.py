@@ -145,6 +145,103 @@ install_dependencies
         self.assertTrue(invocation[0].endswith("/checkout"))
         self.assertTrue(invocation[1].startswith("-I -m pip install --no-input -r "))
 
+    def test_deployment_updates_existing_gunicorn_unit(self):
+        unit_file = self.directory / "goobydesk.service"
+        unit_file.write_text(
+            "[Service]\n"
+            "ExecStart=/srv/goobydesk/venv/bin/gunicorn \\\n"
+            "    --workers 3 \\\n"
+            "    --bind 127.0.0.1:8000 app:app\n",
+            encoding="utf-8",
+        )
+        commands = """
+source ./deploy.sh
+systemctl() { printf 'systemctl %s\\n' "$*" >> events; }
+update_gunicorn_control_socket_setting "$PWD/goobydesk.service"
+"""
+        result = subprocess.run(
+            [BASH, "-euo", "pipefail", "-c", commands],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated_unit = unit_file.read_text(encoding="utf-8")
+        self.assertIn(
+            "ExecStart=/srv/goobydesk/venv/bin/gunicorn "
+            "--no-control-socket \\\n",
+            updated_unit,
+        )
+        self.assertIn("systemctl daemon-reload", (self.directory / "events").read_text())
+
+        unit_file.write_text(updated_unit, encoding="utf-8")
+        (self.directory / "events").unlink()
+        result = subprocess.run(
+            [BASH, "-euo", "pipefail", "-c", commands],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.directory / "events").exists())
+
+        unit_file.write_text(
+            "[Service]\n"
+            "ExecStart=/bin/echo gunicorn app:app\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [BASH, "-euo", "pipefail", "-c", commands],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.directory / "events").exists())
+
+        unit_file.write_text(
+            "[Service]\n"
+            'ExecStart="/srv/goobydesk/venv/bin/gunicorn" -w 3 app:app\n',
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [BASH, "-euo", "pipefail", "-c", commands],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated_unit = unit_file.read_text(encoding="utf-8")
+        self.assertIn(
+            'ExecStart="/srv/goobydesk/venv/bin/gunicorn" '
+            "--no-control-socket -w 3 app:app\n",
+            updated_unit,
+        )
+        self.assertIn("systemctl daemon-reload", (self.directory / "events").read_text())
+        (self.directory / "events").unlink()
+
+        unit_file.write_text(
+            "[Service]\n"
+            "ExecStart=/srv/goobydesk/venv/bin/gunicorn \\\n"
+            "    --no-control-socket \\\n"
+            "    --workers 3 \\\n"
+            "    --bind 127.0.0.1:8000 app:app\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [BASH, "-euo", "pipefail", "-c", commands],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.directory / "events").exists())
+
     @unittest.skipUnless(shutil.which("git"), "Git is required")
     def test_real_git_fetch_and_fast_forward_preserve_production_data(self):
         git = shutil.which("git")
@@ -165,9 +262,19 @@ install_dependencies
         git_command("init", "-b", "main", publisher)
         git_command("-C", publisher, "config", "user.name", "Test")
         git_command("-C", publisher, "config", "user.email", "test@example.invalid")
+        git_command("-C", publisher, "config", "commit.gpgsign", "false")
         (publisher / "app.txt").write_text("first", encoding="utf-8")
         git_command("-C", publisher, "add", "app.txt")
-        git_command("-C", publisher, "commit", "-m", "Initial")
+        git_command(
+            "-C",
+            publisher,
+            "commit",
+            "-m",
+            "Initial",
+            "-m",
+            "Co-authored-by: copilot-swe-agent[bot] "
+            "<198982749+Copilot@users.noreply.github.com>",
+        )
         git_command("-C", publisher, "remote", "add", "origin", origin)
         git_command("-C", publisher, "push", "-u", "origin", "main")
         git_command("clone", "-b", "main", origin, checkout)
@@ -175,11 +282,29 @@ install_dependencies
         (checkout / "prod_data" / "tickets.json").write_text("[]", encoding="utf-8")
         (publisher / "app.txt").write_text("updated", encoding="utf-8")
         git_command("-C", publisher, "add", "app.txt")
-        git_command("-C", publisher, "commit", "-m", "Update")
+        git_command(
+            "-C",
+            publisher,
+            "commit",
+            "-m",
+            "Update",
+            "-m",
+            "Co-authored-by: copilot-swe-agent[bot] "
+            "<198982749+Copilot@users.noreply.github.com>",
+        )
         requested_sha = git_command("-C", publisher, "rev-parse", "HEAD").stdout.strip()
         (publisher / "app.txt").write_text("newer", encoding="utf-8")
         git_command("-C", publisher, "add", "app.txt")
-        git_command("-C", publisher, "commit", "-m", "Newer update")
+        git_command(
+            "-C",
+            publisher,
+            "commit",
+            "-m",
+            "Newer update",
+            "-m",
+            "Co-authored-by: copilot-swe-agent[bot] "
+            "<198982749+Copilot@users.noreply.github.com>",
+        )
         git_command("-C", publisher, "push", "origin", "main")
 
         commands = r"""

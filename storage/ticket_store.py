@@ -34,6 +34,15 @@ class TicketStore:
             return []
         return [self._normalize_ticket(ticket) for ticket in tickets]
 
+    def load_all_strict(self) -> list[dict[str, Any]]:
+        """Load ticket records without discarding malformed JSON."""
+        tickets = self.store.read_strict(default=[])
+        if any(not isinstance(ticket, dict) for ticket in tickets):
+            raise ValueError(
+                f"Expected object records in ticket file {self.store.path}."
+            )
+        return [self._normalize_ticket(ticket) for ticket in tickets]
+
     def save_all(self, tickets: list[dict[str, Any]]) -> None:
         # Normalize then overwrite the backing file atomically.
         normalized = [self._normalize_ticket(ticket) for ticket in tickets]

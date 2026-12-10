@@ -6,15 +6,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="author" content="Matt Faulkner">
     <meta name="description" content="GoobyDesk Change Dashboard">
-    <meta name="robots" content="noindex, nofollow"> <!--Discourage Search Engine Indexing of this page-->
+    <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#284389">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta http-equiv="refresh" content="600"> <!-- Refresh every 10 minutes to keep the dashboard current. -->
+    <meta http-equiv="refresh" content="600">
     <link rel="preconnect" href="https://fonts.bunny.net/css">
     <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
     <script src="{{ url_for('static', filename='main.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>Open Changes - GoobyDesk</title>
+    <title>Change Dashboard - GoobyDesk</title>
 </head>
 <body>
     <main class="container container--wide">
@@ -31,55 +31,87 @@
             </div>
         </div>
 
-        <div class="card">
-            <div class="card-header">
-                <h3 class="card-title">Change Requests</h3>
-            </div>
-            <div class="card-body">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th scope="col">Number</th>
-                            <th scope="col">Short Description</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Risk</th>
-                            <th scope="col">Planned Window</th>
-                            <th scope="col">Requestor</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for change in changes %}
-                        <tr>
-                            <td>
-                                <a href="{{ url_for('changes_module.change_detail', change_number=change.get('change_number')) }}">
-                                    {{ change.get('change_number', '—') }}
-                                </a>
-                            </td>
-                            <td>
-                                <a href="{{ url_for('changes_module.change_detail', change_number=change.get('change_number')) }}">
-                                    {{ change.get('change_short_description', '—') }}
-                                </a>
-                            </td>
-                            <td>
-                                <span class="badge badge-secondary">{{ change.get('change_status', 'pending') }}</span>
-                            </td>
-                            <td>{{ change.get('change_risk', 'medium') }}</td>
-                            <td>
-                                {{ change.get('planned_start_timestamp', '—') }}
-                                <br>
-                                <span class="text-muted">to {{ change.get('planned_end_timestamp', '—') }}</span>
-                            </td>
-                            <td>{{ change.get('requestor_id', '—') }}</td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="6" class="text-muted">No changes found.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+        <div class="kpi-grid">
+            <div class="kpi-card"><strong>{{ summary.active }}</strong><span>Active</span></div>
+            <div class="kpi-card"><strong>{{ summary.pending_approval }}</strong><span>Pending Approval</span></div>
+            <div class="kpi-card"><strong>{{ summary.current }}</strong><span>Current</span></div>
+            <div class="kpi-card"><strong>{{ summary.upcoming }}</strong><span>Upcoming</span></div>
         </div>
+
+        <section class="card">
+            <div class="card-header"><h3 class="card-title">Change Visibility</h3></div>
+            <div class="card-body">
+                <form method="GET" class="filter-bar">
+                    <div>
+                        <label for="view">View</label>
+                        <select id="view" name="view">
+                            <option value="active" {% if selected_view == 'active' %}selected{% endif %}>Active</option>
+                            <option value="current" {% if selected_view == 'current' %}selected{% endif %}>Current</option>
+                            <option value="upcoming" {% if selected_view == 'upcoming' %}selected{% endif %}>Upcoming</option>
+                            <option value="all" {% if selected_view == 'all' %}selected{% endif %}>All</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="status">Status</label>
+                        <select id="status" name="status">
+                            <option value="">All statuses</option>
+                            {% for status in status_options %}
+                            <option value="{{ status }}" {% if selected_status == status %}selected{% endif %}>{{ status|replace('_', ' ')|title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="submit-btn">Apply</button>
+                    <a class="form-link" href="{{ url_for('changes_module.export_changes_csv', view=selected_view, status=selected_status) }}">Export CSV</a>
+                </form>
+
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Number</th>
+                                <th scope="col">Short Description</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Risk</th>
+                                <th scope="col">Emergency</th>
+                                <th scope="col">Planned Window</th>
+                                <th scope="col">Implementor</th>
+                                <th scope="col">Requestor</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for change in changes %}
+                            <tr>
+                                <td>
+                                    <a href="{{ url_for('changes_module.change_detail', change_number=change.get('change_number')) }}">
+                                        {{ change.get('change_number', '—') }}
+                                    </a>
+                                </td>
+                                <td>
+                                    <a href="{{ url_for('changes_module.change_detail', change_number=change.get('change_number')) }}">
+                                        {{ change.get('change_short_description', '—') }}
+                                    </a>
+                                </td>
+                                <td><span class="badge badge-secondary">{{ change.get('change_status', 'draft') }}</span></td>
+                                <td>{{ change.get('change_risk', 'medium') }}</td>
+                                <td>{{ 'Yes' if change.get('is_emergency') else 'No' }}</td>
+                                <td>
+                                    {{ change.get('planned_start_timestamp') or '—' }}
+                                    <br>
+                                    <span class="text-muted">to {{ change.get('planned_end_timestamp') or '—' }}</span>
+                                </td>
+                                <td>{{ change.get('implementor_id') or 'Unassigned' }}</td>
+                                <td>{{ change.get('requestor_id') or '—' }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="8" class="text-muted">No changes match the selected view.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
 
         <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: {{ loggedInTech }} |
             <br>
