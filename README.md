@@ -2,7 +2,7 @@
 
 The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Families, and One Man MSPs.
 
-**Current Version:**  v1.1.2
+**Current Version:**  v1.1.12
 
 **Revision Date:** 2026.12.09
 
@@ -13,6 +13,9 @@ The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Fa
 GoobyDesk is a Python3, Flask-based web application with simple YAML configuration! Mobile-friendly landing page with lightweight ticket submission. It has support for multiple technicians. It can send and receive email replies and it can send notifications to Slack and Discord! Accepts incoming webhooks from Tailscale and Uptime-Kuma!
 
 > Lightweight, Readable, Ops-Friendly
+
+See [Changes Module operations and migration](docs/changes.md) for the
+change-request lifecycle, approval policy, data files, and migration procedure.
 
 ## Screenshots
 

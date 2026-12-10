@@ -328,6 +328,45 @@ form > .card + .card {
     border-bottom: 1px solid var(--color-border-muted);
 }
 
+.table-responsive {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.filter-bar,
+.workflow-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.filter-bar > div {
+    min-width: 12rem;
+}
+
+.workflow-action {
+    flex: 1 1 260px;
+    padding: 1rem;
+    border: 1px solid var(--color-border-muted);
+    border-radius: 6px;
+}
+
+.audit-list {
+    margin: 0;
+    padding-left: 1.5rem;
+}
+
+.audit-list li {
+    margin: 0.75rem 0;
+    padding-left: 0.25rem;
+}
+
+.audit-list p {
+    margin: 0.25rem 0 0;
+}
+
 /* .container below has text-align:center for the centered marketing-page
    look elsewhere on the site. These dashboard pieces read better left-aligned. */
 .section-title {

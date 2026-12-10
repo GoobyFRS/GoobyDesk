@@ -30,6 +30,7 @@
         {% set values = form_values or {} %}
 
         <form method="POST" action="{{ url_for('changes_module.submit_new') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label for="change_short_description">Short Description *</label>
             <input
                 type="text"
@@ -43,6 +44,31 @@
             <label for="change_description">Detailed Description</label>
             <textarea id="change_description" name="change_description" rows="4">{{ values.get('change_description', '') }}</textarea>
 
+            <div class="form-row">
+                <div>
+                    <label for="change_urgency">Urgency</label>
+                    <select id="change_urgency" name="change_urgency">
+                        {% set urgency_value = values.get('change_urgency', 'normal')|lower %}
+                        <option value="low" {% if urgency_value == 'low' %}selected{% endif %}>Low</option>
+                        <option value="normal" {% if urgency_value == 'normal' %}selected{% endif %}>Normal</option>
+                        <option value="high" {% if urgency_value == 'high' %}selected{% endif %}>High</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="impacted_service_id">Impacted Service</label>
+                    <input type="text" id="impacted_service_id" name="impacted_service_id" value="{{ values.get('impacted_service_id', '') }}">
+                </div>
+            </div>
+
+            <label for="implementor_id">Assigned Implementor</label>
+            <input type="text" id="implementor_id" name="implementor_id" value="{{ values.get('implementor_id', '') }}">
+
+            <label for="business_impact">Business Impact</label>
+            <textarea id="business_impact" name="business_impact" rows="3">{{ values.get('business_impact', '') }}</textarea>
+
+            <label for="technical_impact">Technical Impact</label>
+            <textarea id="technical_impact" name="technical_impact" rows="3">{{ values.get('technical_impact', '') }}</textarea>
+
             <label for="implement_plan">Implement Plan *</label>
             <textarea id="implement_plan" name="implement_plan" rows="4" required>{{ values.get('implement_plan', '') }}</textarea>
 
@@ -51,6 +77,17 @@
 
             <label for="rollback_plan">Rollback Plan *</label>
             <textarea id="rollback_plan" name="rollback_plan" rows="4" required>{{ values.get('rollback_plan', '') }}</textarea>
+
+            <label for="communication_plan">Communication Plan</label>
+            <textarea id="communication_plan" name="communication_plan" rows="3">{{ values.get('communication_plan', '') }}</textarea>
+
+            <label for="escalation_plan">Escalation Plan</label>
+            <textarea id="escalation_plan" name="escalation_plan" rows="3">{{ values.get('escalation_plan', '') }}</textarea>
+
+            <label>
+                <input type="checkbox" name="is_emergency" value="true" {% if values.get('is_emergency') == 'true' %}checked{% endif %}>
+                Emergency change
+            </label>
 
             <div class="form-row">
                 <div>

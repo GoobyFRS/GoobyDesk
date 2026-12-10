@@ -13,30 +13,196 @@
     <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <title>Change Record - GoobyDesk</title>
+    <title>{{ change.get('change_number', 'Change Record') }} - GoobyDesk</title>
 </head>
 <body>
-    <main class="container">
-        <div class="logo">
-            <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
+    <main class="container container--wide">
+        <div class="page-header">
+            <div class="logo">
+                <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
+            </div>
+            <div>
+                <h2>{{ change.get('change_number', 'Change Record') }}</h2>
+                <p class="text-muted">{{ change.get('change_short_description', 'Change request') }}</p>
+            </div>
+            <div class="page-header-actions">
+                <a href="{{ url_for('changes_module.changes_home') }}" class="form-link">Change Dashboard</a>
+            </div>
         </div>
-        <h2>Change Record</h2>
 
-        <div class="ticket-details">
-            <p><strong>Change Number:</strong> {{ change.get('change_number', '—') }}</p>
-            <p><strong>Short Description:</strong> {{ change.get('change_short_description', '—') }}</p>
-            <p><strong>Status:</strong> {{ change.get('change_status', 'pending') }}</p>
-            <p><strong>Risk:</strong> {{ change.get('change_risk', 'medium') }}</p>
-            <p><strong>Requestor:</strong> {{ change.get('requestor_id', '—') }}</p>
-            <p><strong>Planned Start:</strong> {{ change.get('planned_start_timestamp', '—') }}</p>
-            <p><strong>Planned End:</strong> {{ change.get('planned_end_timestamp', '—') }}</p>
-            <p><strong>Created:</strong> {{ change.get('change_created_timestamp', '—') }}</p>
-            <p><strong>Updated:</strong> {{ change.get('change_updated_timestamp', '—') }}</p>
-            <p><strong>Detailed Description:</strong> {{ change.get('change_description', '—') }}</p>
-            <p><strong>Implementation Plan:</strong> {{ change.get('implement_plan', '—') }}</p>
-            <p><strong>Test / Acceptance Plan:</strong> {{ change.get('test_accept_plan', '—') }}</p>
-            <p><strong>Rollback Plan:</strong> {{ change.get('rollback_plan', '—') }}</p>
+        {% if workflow_error %}
+        <div class="alert alert--danger" role="alert">{{ workflow_error }}</div>
+        {% endif %}
+
+        {% if not audit_integrity %}
+        <div class="alert alert--danger" role="alert">Audit history integrity verification failed. Workflow actions are disabled.</div>
+        {% endif %}
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        <div class="grid grid-2">
+            <section class="card">
+                <div class="card-header">
+                    <h3 class="card-title">Request Summary</h3>
+                </div>
+                <div class="card-body ticket-details">
+                    <dl class="profile-field-list">
+                        <dt>Status</dt>
+                        <dd><span class="badge badge-secondary">{{ change.get('change_status', 'draft') }}</span></dd>
+                        <dt>Risk</dt>
+                        <dd>{{ change.get('change_risk', 'medium') }}</dd>
+                        <dt>Urgency</dt>
+                        <dd>{{ change.get('change_urgency', 'normal') }}</dd>
+                        <dt>Emergency</dt>
+                        <dd>{{ 'Yes' if change.get('is_emergency') else 'No' }}</dd>
+                        <dt>Requestor</dt>
+                        <dd>{{ change.get('requestor_id', '—') }}</dd>
+                        <dt>Implementor</dt>
+                        <dd>{{ change.get('implementor_id') or 'Unassigned' }}</dd>
+                        <dt>Impacted service</dt>
+                        <dd>{{ change.get('impacted_service_id') or 'Unspecified' }}</dd>
+                        <dt>Material revision</dt>
+                        <dd>{{ change.get('material_revision', 0) }}</dd>
+                        <dt>Policy version</dt>
+                        <dd>{{ change.get('approval_policy_version', '1') }}</dd>
+                    </dl>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h3 class="card-title">Schedule</h3>
+                </div>
+                <div class="card-body ticket-details">
+                    <dl class="profile-field-list">
+                        <dt>Planned start</dt>
+                        <dd>{{ change.get('planned_start_timestamp') or 'Not scheduled' }}</dd>
+                        <dt>Planned end</dt>
+                        <dd>{{ change.get('planned_end_timestamp') or 'Not scheduled' }}</dd>
+                        <dt>Created</dt>
+                        <dd>{{ change.get('change_created_timestamp') or '—' }}</dd>
+                        <dt>Updated</dt>
+                        <dd>{{ change.get('change_updated_timestamp') or '—' }}</dd>
+                    </dl>
+                </div>
+            </section>
         </div>
+
+        <div class="grid grid-2">
+            <section class="card">
+                <div class="card-header"><h3 class="card-title">Scope and Impact</h3></div>
+                <div class="card-body ticket-details">
+                    <p><strong>Description</strong><br>{{ change.get('change_description') or 'Not provided.' }}</p>
+                    <p><strong>Business impact</strong><br>{{ change.get('business_impact') or 'Not provided.' }}</p>
+                    <p><strong>Technical impact</strong><br>{{ change.get('technical_impact') or 'Not provided.' }}</p>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header"><h3 class="card-title">Plans</h3></div>
+                <div class="card-body ticket-details">
+                    <p><strong>Implementation</strong><br>{{ change.get('implement_plan') or 'Not provided.' }}</p>
+                    <p><strong>Test and acceptance</strong><br>{{ change.get('test_accept_plan') or 'Not provided.' }}</p>
+                    <p><strong>Rollback</strong><br>{{ change.get('rollback_plan') or 'Not provided.' }}</p>
+                    <p><strong>Communication</strong><br>{{ change.get('communication_plan') or 'Not provided.' }}</p>
+                    <p><strong>Escalation</strong><br>{{ change.get('escalation_plan') or 'Not provided.' }}</p>
+                </div>
+            </section>
+        </div>
+
+        {% set workflow_actions = available_actions|reject('equalto', 'edit')|list %}
+        {% if workflow_actions and audit_integrity %}
+        <section class="card card--spaced">
+            <div class="card-header"><h3 class="card-title">Available Actions</h3></div>
+            <div class="card-body workflow-actions">
+                {% for action in workflow_actions|sort %}
+                <form method="POST" action="{{ url_for('changes_module.perform_workflow_action', change_number=change.get('change_number'), action=action) }}" class="workflow-action">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    {% if action in ['request-changes', 'reject', 'rollback', 'cancel'] %}
+                    <label for="reason-{{ action }}">Reason *</label>
+                    <textarea id="reason-{{ action }}" name="reason" rows="2" required></textarea>
+                    {% elif action in ['approve', 'close', 'authorize-emergency'] %}
+                    <label for="reason-{{ action }}">{{ 'Emergency justification *' if action == 'authorize-emergency' else 'Comments (optional)' }}</label>
+                    <textarea id="reason-{{ action }}" name="reason" rows="2" {% if action == 'authorize-emergency' %}required{% endif %}></textarea>
+                    {% endif %}
+                    <button type="submit" class="submit-btn">{{ action|replace('-', ' ')|title }}</button>
+                </form>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        {% if 'edit' in available_actions and audit_integrity %}
+        <section class="card card--spaced">
+            <div class="card-header"><h3 class="card-title">Edit Change</h3></div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('changes_module.perform_workflow_action', change_number=change.get('change_number'), action='edit') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label for="change_short_description">Short description</label>
+                    <input id="change_short_description" name="change_short_description" value="{{ change.get('change_short_description', '') }}" maxlength="120" required>
+                    <p class="text-muted">Implementor: {{ change.get('implementor_id') or 'Unassigned' }}. Reassignment is disabled until the identity/approval remediation in issue #112 is complete.</p>
+                    <label for="implement_plan">Implementation plan</label>
+                    <textarea id="implement_plan" name="implement_plan" rows="3" required>{{ change.get('implement_plan', '') }}</textarea>
+                    <label for="test_accept_plan">Test and acceptance plan</label>
+                    <textarea id="test_accept_plan" name="test_accept_plan" rows="3" required>{{ change.get('test_accept_plan', '') }}</textarea>
+                    <label for="rollback_plan">Rollback plan</label>
+                    <textarea id="rollback_plan" name="rollback_plan" rows="3" required>{{ change.get('rollback_plan', '') }}</textarea>
+                    <button type="submit" class="submit-btn">Save Changes</button>
+                </form>
+            </div>
+        </section>
+        {% endif %}
+
+        <section class="card card--spaced">
+            <div class="card-header"><h3 class="card-title">Approval History</h3></div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Decision</th><th>Approver</th><th>Revision</th><th>Policy</th><th>Time</th><th>Reason</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for approval in approvals|reverse %}
+                            <tr>
+                                <td><span class="badge badge-secondary">{{ approval.get('decision') }}</span></td>
+                                <td>{{ approval.get('approver_id') }}</td>
+                                <td>{{ approval.get('material_revision') }}</td>
+                                <td>{{ approval.get('policy_version') }}</td>
+                                <td>{{ approval.get('decided_at') }}</td>
+                                <td>{{ approval.get('reason') or '—' }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" class="text-muted">No approval decisions recorded.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <section class="card card--spaced">
+            <div class="card-header">
+                <h3 class="card-title">Audit History</h3>
+                <span class="badge {{ 'badge-success' if audit_integrity else 'badge-danger' }}">{{ 'Verified' if audit_integrity else 'Integrity failure' }}</span>
+            </div>
+            <div class="card-body">
+                <ol class="audit-list">
+                    {% for event in audit_events|reverse %}
+                    <li>
+                        <strong>{{ event.get('action') }}</strong>
+                        <span class="text-muted">by {{ event.get('actor_id') }} at {{ event.get('occurred_at') }}</span>
+                        {% if event.get('reason') %}<p>{{ event.get('reason') }}</p>{% endif %}
+                    </li>
+                    {% else %}
+                    <li class="text-muted">No audit events recorded.</li>
+                    {% endfor %}
+                </ol>
+            </div>
+        </section>
 
         <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: {{ loggedInTech }} |
             <br>
