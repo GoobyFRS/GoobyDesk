@@ -53,11 +53,12 @@
                         </div>
                     </div>
                     <p class="text-muted">Recommended columns: service_id, service_name, customer_id, customer_uuid, service_type, service_status, provisioning_status, server_type, platform, service_ip (IPv4), service_ipv6, allocated_cpu_cores, allocated_ram_mb, allocated_disk_gb, allocated_ports.</p>
-                    <div class="form-actions">
-                        <button type="submit" class="submit-btn">Import CSV</button>
-                        <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}" class="secondary-btn">Cancel</a>
+                    <div class="form-actions record-actions">
+                        <button type="submit" class="submit-btn record-action">Import CSV</button>
+                        <button type="submit" class="secondary-btn record-action" form="service-import-cancel-form" formnovalidate>Cancel</button>
                     </div>
                 </form>
+                <form id="service-import-cancel-form" method="get" action="{{ url_for('serviceid_module.serviceid_dashboard') }}"></form>
             </div>
         </div>
     </main>

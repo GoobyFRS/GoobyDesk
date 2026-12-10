@@ -95,6 +95,14 @@ fi
 echo ""
 
 echo -e "${YELLOW}Step 5/6: Starting service...${NC}"
+configured_service_name=$SERVICE_NAME
+source "${APP_DIR}/helper_scripts/deploy_production.sh"
+SERVICE_NAME=$configured_service_name
+if ! update_gunicorn_control_socket_setting "/etc/systemd/system/${SERVICE_NAME}"; then
+    echo -e "${RED}Error: Failed to update ${SERVICE_NAME}; restarting service${NC}"
+    systemctl start "$SERVICE_NAME"
+    exit 1
+fi
 systemctl start "$SERVICE_NAME"
 echo -e "${GREEN}  ✓ Service started${NC}"
 echo ""

@@ -1,80 +1,64 @@
 [
     {
+        "schema_version": 2,
+        "service_name": "John's Survival Server",
+        "service_id": "SRV-2026-0001",
         "uuid": "d5e14db5-988f-4b0f-9dcb-63ddde7fb3f2",
-        "service_id": "SVC-2026-0001",
-        "customer_uuid": "6d779d6c-a34d-4679-b7f4-0bca8b64d72c",
-        "customer_id": "CID-2026-0001",
-
-        "sku": "MC-STD-4G",
-        "name": "John's Survival Server",
-        "description": "Primary Minecraft server",
-
-        "type": "minecraft",
-        "status": "active",
-        "status_reason": null,
-        "provisioning_status": "provisioned",
-
-        "created": "2026-04-01T18:45:12Z",
-        "updated": "2026-05-10T16:31:42Z",
-        "terminated": null,
-
-        "created_by": "system",
-        "last_modified_by": "matt",
-
-        "node_id": "SEA-MC-03",
-        "cluster_id": "SEA-MC",
-
-        "hostname": "survival.grhost.net",
-        "domain": null,
-        "ip_address": "203.0.113.10",
-        "ipv6_address": "2001:db8::10",
-
-        "billing": {
-            "currency": "USD",
-            "billing_cycle": "monthly",
-            "customer_price": 14.99,
-            "cost_of_goods": 5.42,
-            "renewal_date": "2026-08-01",
-            "auto_renew": true
-        },
-
-        "resources": {
-            "cpu_cores": 2,
-            "memory_mb": 4096,
-            "disk_gb": 50,
-            "allocated_ports": [
-                25565,
-                25575
-            ]
-        },
-
-        "monitoring": {
-            "enabled": true,
-            "backup_enabled": true,
-            "maintenance_notifications": true,
-            "last_backup": "2026-07-15T03:00:01Z"
-        },
-
-        "minecraft": {
-            "edition": "java",
-            "version": "1.21.8",
-            "mod_loader": "fabric",
-            "modpack": null,
-            "player_limit": 20,
-            "rcon_enabled": true,
-            "rcon_port": 25575,
-            "query_enabled": true
-        },
-
-        "wordpress": null,
-        "virtual_machine": null,
-        "nextcloud": null,
-        "discord_bot": null,
-        "mumble": null,
-
+        "service_sku": "MC-STD-4G",
+        "service_type": "game_server",
+        "service_description": "Primary Minecraft server",
+        "environment": "production",
         "tags": [
             "premium",
             "beta"
-        ]
+        ],
+        "customer_id": "CID-2026-0001",
+        "customer_uuid": "6d779d6c-a34d-4679-b7f4-0bca8b64d72c",
+        "assigned_technician": "",
+        "support_team": "",
+        "support_contact_email": "",
+        "sla_tier": "none",
+        "platform": "local",
+        "hosting_type": "bare_metal",
+        "region": "SEA",
+        "cluster_id": "SEA-MC",
+        "node_id": "SEA-MC-03",
+        "allocated_cpu_cores": 2.0,
+        "allocated_ram_mb": 4096,
+        "allocated_disk_gb": 50,
+        "service_subdomain": "survival.grhost.net",
+        "service_ip": "203.0.113.10",
+        "service_ipv6": "2001:db8::10",
+        "allocated_ports": [
+            25565,
+            25575
+        ],
+        "homepage_url": "",
+        "management_url": "",
+        "app_profile": {
+            "profile": "minecraft",
+            "fields": {
+                "version": "1.21.8",
+                "mod_loader": "fabric",
+                "modpack_name": "",
+                "player_limit": 20,
+                "rcon_port": 25575,
+                "rcon_password": ""
+            }
+        },
+        "service_status": "operational",
+        "status_reason": "",
+        "monitoring_enabled": true,
+        "backup_enabled": true,
+        "provisioning_status": "provisioned",
+        "service_provision_source": "manual",
+        "maintenance_window": "",
+        "maintenance_notifications": true,
+        "service_created_timestamp": "2026-04-01T18:45:12Z",
+        "service_updated_timestamp": "2026-05-10T16:31:42Z",
+        "service_terminated_timestamp": null,
+        "created_by": "system",
+        "last_modified_by": "matt",
+        "legacy_extra": {}
     }
 ]

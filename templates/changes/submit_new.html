@@ -124,9 +124,12 @@
                 </div>
             </div>
 
-            <button type="submit" class="submit-btn">Submit Change</button>
-            <a href="{{ url_for('changes_module.changes_home') }}" class="form-link">Cancel</a>
+            <div class="form-actions record-actions">
+                <button type="submit" class="submit-btn record-action">Submit Change</button>
+                <button type="submit" class="secondary-btn record-action" form="change-cancel-form" formnovalidate>Cancel</button>
+            </div>
         </form>
+        <form id="change-cancel-form" method="get" action="{{ url_for('changes_module.changes_home') }}"></form>
     </main>
 </body>
 </html>

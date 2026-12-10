@@ -226,6 +226,17 @@ tee() { cat > generated.service; }
         ):
             with self.subTest(setting=setting):
                 self.assertIn(setting + "\n", service)
+        self.assertIn(
+            "ExecStart=/srv/goobydesk/venv/bin/gunicorn "
+            "--no-control-socket -w 3 -b 127.0.0.1:8000 app:app\n",
+            service,
+        )
+
+    def test_example_service_disables_gunicorn_control_socket(self):
+        example_service = (
+            REPOSITORY_ROOT / "example_data" / "goobydesk.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("    --no-control-socket \\\n", example_service)
 
     def test_permissions_keep_code_and_secrets_separate_from_writable_data(self):
         script = SETUP_SCRIPT.read_text(encoding="utf-8")

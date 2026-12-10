@@ -244,16 +244,64 @@ document.addEventListener("DOMContentLoaded", function() {
     const customerSelect = document.getElementById("customer_id");
     const customerUuidInput = document.getElementById("customer_uuid");
 
-    if (!customerSelect || !customerUuidInput) {
+    if (customerSelect && customerUuidInput) {
+        const syncCustomerSelection = function() {
+            const selectedOption = customerSelect.options[customerSelect.selectedIndex];
+            const selectedUuid = selectedOption ? selectedOption.dataset.customerUuid || "" : "";
+            customerUuidInput.value = selectedUuid;
+        };
+
+        customerSelect.addEventListener("change", syncCustomerSelection);
+        syncCustomerSelection();
+    }
+
+    const profileSelect = document.getElementById("app_profile");
+    const profileSections = document.querySelectorAll("[data-app-profile]");
+    if (profileSelect) {
+        const showSelectedProfile = function() {
+            profileSections.forEach(function(section) {
+                const selected = section.dataset.appProfile === profileSelect.value;
+                section.hidden = !selected;
+                section.querySelectorAll("input, textarea, select").forEach(function(control) {
+                    control.disabled = !selected;
+                });
+            });
+        };
+
+        profileSelect.addEventListener("change", showSelectedProfile);
+        showSelectedProfile();
+    }
+});
+
+document.addEventListener("click", async function(event) {
+    const copyButton = event.target.closest("[data-copy-value]");
+    if (!copyButton) {
         return;
     }
 
-    const syncCustomerSelection = function() {
-        const selectedOption = customerSelect.options[customerSelect.selectedIndex];
-        const selectedUuid = selectedOption ? selectedOption.dataset.customerUuid || "" : "";
-        customerUuidInput.value = selectedUuid;
-    };
-
-    customerSelect.addEventListener("change", syncCustomerSelection);
-    syncCustomerSelection();
+    const value = copyButton.dataset.copyValue || "";
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(value);
+        } else {
+            const temporaryInput = document.createElement("textarea");
+            temporaryInput.value = value;
+            temporaryInput.setAttribute("readonly", "");
+            temporaryInput.style.position = "fixed";
+            temporaryInput.style.opacity = "0";
+            document.body.appendChild(temporaryInput);
+            temporaryInput.select();
+            const copied = document.execCommand("copy");
+            temporaryInput.remove();
+            if (!copied) {
+                throw new Error("Copy command was rejected.");
+            }
+        }
+        copyButton.textContent = "Copied";
+        setTimeout(function() {
+            copyButton.textContent = "Copy";
+        }, 1500);
+    } catch (error) {
+        copyButton.textContent = "Copy failed";
+    }
 });
