@@ -1,0 +1,71 @@
+name: Code Change Plan
+description: Plan a repository change before implementation.
+title: "[Plan]: "
+labels:
+  - planning
+  - maintenance
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form before editing code or configuration. Acceptance criteria
+        must describe observable results, not implementation steps.
+        This form applies the `planning` and `maintenance` labels by default.
+        Replace `maintenance` with the matching scope label when needed.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      description: Select the primary type of change.
+      options:
+        - Bug
+        - Enhancement
+        - Documentation
+        - Maintenance
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-outcome
+    attributes:
+      label: Expected outcome
+      description: Describe the observable result this change should deliver.
+      placeholder: Users or maintainers will be able to...
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope-details
+    attributes:
+      label: Change scope
+      description: Identify what is included and excluded from this change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Measurable acceptance criteria
+      description: List observable results that can each be verified by a test, check, or documented manual step.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: validation-plan
+    attributes:
+      label: Validation plan
+      description: State how each acceptance criterion will be verified.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: governance
+    attributes:
+      label: Governance acknowledgement
+      options:
+        - label: I will keep implementation focused on this issue and update the issue if scope or acceptance criteria change.
+          required: true
