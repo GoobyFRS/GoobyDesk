@@ -22,7 +22,7 @@ def create_json_backup(path: str | Path, backup_dir: str | Path | None = None) -
     target_dir = Path(backup_dir) if backup_dir else source.parent
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     backup_name = f"{source.stem}.{timestamp}.bak{source.suffix}"
     backup_path = target_dir / backup_name
 

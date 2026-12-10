@@ -241,10 +241,13 @@ class ChangesBlueprintTests(BlueprintRouteTests):
 
         dashboard_response = self.client.get("/changes/")
         self.assertEqual(dashboard_response.status_code, 200)
+        with self.client.session_transaction() as session:
+            csrf_token = session["change_csrf_token"] = "test-csrf-token"
 
         create_response = self.client.post(
             "/changes/submit-new",
             data={
+                "csrf_token": csrf_token,
                 "change_short_description": "Patch firewall rules",
                 "change_description": "Allow new VPN access.",
                 "implement_plan": "Apply config and verify connectivity.",
@@ -261,6 +264,7 @@ class ChangesBlueprintTests(BlueprintRouteTests):
             change_records = json.load(handle)
         self.assertEqual(len(change_records), 1)
         self.assertEqual(change_records[0]["change_short_description"], "Patch firewall rules")
+        self.assertEqual(change_records[0]["change_status"], "submitted")
 
 class CrmBlueprintTests(BlueprintRouteTests):
     """Validate the CRM customer dashboard and creation workflow."""
