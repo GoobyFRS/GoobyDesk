@@ -30,6 +30,9 @@ email:
   librenms_notify_email: "librenms@example.org"
 
 # Chat Webhooks
+# Canonical layout: nested webhook settings take precedence.
+# Legacy top-level discord, slack, and teams365 sections are supported as fallback.
+# Restart GoobyDesk after updating this section.
 webhooks:
   # Discord Support
   discord:
