@@ -159,6 +159,16 @@ class ServiceIdNormalizationTests(unittest.TestCase):
         unknown_engine = normalize_service_record({
             "service_name": "Other Web",
             "app_profile": "web_server",
+            "web_server_engine": "IIS",
+        })
+        litespeed = normalize_service_record({
+            "service_name": "LiteSpeed Web",
+            "app_profile": "web_server",
+            "web_server_engine": "LiteSpeed",
+        })
+        lighttpd = normalize_service_record({
+            "service_name": "Lighttpd Web",
+            "app_profile": "web_server",
             "web_server_engine": "Lighttpd",
         })
         nextcloud = normalize_service_record({
@@ -176,6 +186,14 @@ class ServiceIdNormalizationTests(unittest.TestCase):
         self.assertEqual(
             unknown_engine["app_profile"]["fields"]["engine"],
             "other",
+        )
+        self.assertEqual(
+            litespeed["app_profile"]["fields"]["engine"],
+            "litespeed",
+        )
+        self.assertEqual(
+            lighttpd["app_profile"]["fields"]["engine"],
+            "lighttpd",
         )
         self.assertEqual(nextcloud["service_type"], "application_server")
         self.assertEqual(nextcloud["app_profile"]["profile"], "nextcloud")
@@ -332,7 +350,14 @@ class ServiceIdValidationTests(unittest.TestCase):
 
     def test_web_server_engine_choices_and_default(self):
         """Web Server accepts each supported engine and defaults to Caddy."""
-        for engine in ("caddy", "nginx", "apache", "other"):
+        for engine in (
+            "caddy",
+            "nginx",
+            "apache",
+            "litespeed",
+            "lighttpd",
+            "other",
+        ):
             with self.subTest(engine=engine):
                 form = self.valid_form()
                 form.update({
@@ -360,7 +385,7 @@ class ServiceIdValidationTests(unittest.TestCase):
         invalid_form = self.valid_form()
         invalid_form.update({
             "app_profile": "web_server",
-            "app_engine": "lighttpd",
+            "app_engine": "iis",
         })
         _, invalid_errors = validate_form(invalid_form)
         self.assertIn("app_engine", invalid_errors)

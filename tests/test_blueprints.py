@@ -916,6 +916,8 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
             ("caddy", "Caddy"),
             ("nginx", "NGINX"),
             ("apache", "Apache"),
+            ("litespeed", "LiteSpeed"),
+            ("lighttpd", "Lighttpd"),
             ("other", "Other"),
         ):
             self.assertIn(
@@ -1004,7 +1006,14 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertIn("Version:</strong> 31.0.0", profile_body)
         self.assertIn("Admin URL:</strong> https://cloud.example.test", profile_body)
 
-        for engine in ("caddy", "nginx", "apache", "other"):
+        for engine in (
+            "caddy",
+            "nginx",
+            "apache",
+            "litespeed",
+            "lighttpd",
+            "other",
+        ):
             update_response = self.client.post(
                 f"/serviceid/edit/{service_uuid}",
                 data={

@@ -66,6 +66,8 @@ WEB_SERVER_ENGINE_CHOICES = (
     ("caddy", "Caddy"),
     ("nginx", "NGINX"),
     ("apache", "Apache"),
+    ("litespeed", "LiteSpeed"),
+    ("lighttpd", "Lighttpd"),
     ("other", "Other"),
 )
 PLATFORM_CHOICES = (
