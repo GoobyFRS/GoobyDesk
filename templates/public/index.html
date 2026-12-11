@@ -48,29 +48,47 @@
             <label for="message">Ticket Body:</label>
             <textarea id="message" name="ticket_body" placeholder="Please provide some detail in order to submit your request." minlength="4" maxlength="512" required></textarea>
 
-            <label for="ticket_impact">Ticket Impact:</label>
-            <select id="ticket_impact" name="ticket_impact" required>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-            </select>
+            <div class="ticket-option-field">
+                <div class="ticket-option-heading">
+                    <label for="ticket_impact">Ticket Impact:</label>
+                    <button type="button" class="ticket-option-tooltip" aria-label="Show Impact descriptions" aria-describedby="ticket-impact-tooltip" data-tooltip="Low: 1 person or inconvenient. | Medium: 3+ persons or major work degradation. | High: Work stoppage.">?</button>
+                </div>
+                <select id="ticket_impact" name="ticket_impact" aria-describedby="ticket-impact-tooltip" required>
+                    <option value="low" title="1 person or inconvenient.">Low</option>
+                    <option value="medium" title="3+ persons or major work degradation.">Medium</option>
+                    <option value="high" title="Work stoppage.">High</option>
+                </select>
+                <span id="ticket-impact-tooltip" class="sr-only">Low: 1 person or inconvenient. Medium: 3+ persons or major work degradation. High: Work stoppage.</span>
+            </div>
 
-            <label for="ticket_urgency">Ticket Urgency:</label>
-            <select id="ticket_urgency" name="ticket_urgency" required>
-                <option value="planning">Planning</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-            </select>
+            <div class="ticket-option-field">
+                <div class="ticket-option-heading">
+                    <label for="ticket_urgency">Ticket Urgency:</label>
+                    <button type="button" class="ticket-option-tooltip" aria-label="Show Urgency descriptions" aria-describedby="ticket-urgency-tooltip" data-tooltip="Planning: Best effort. | Low: Next business day. | Medium: Same day support. | High: Immediate support.">?</button>
+                </div>
+                <select id="ticket_urgency" name="ticket_urgency" aria-describedby="ticket-urgency-tooltip" required>
+                    <option value="planning" title="Best effort.">Planning</option>
+                    <option value="low" title="Next business day.">Low</option>
+                    <option value="medium" title="Same day support.">Medium</option>
+                    <option value="high" title="Immediate support.">High</option>
+                </select>
+                <span id="ticket-urgency-tooltip" class="sr-only">Planning: Best effort. Low: Next business day. Medium: Same day support. High: Immediate support.</span>
+            </div>
 
-            <label for="request_type">Ticket Type:</label>
-            <select id="request_type" name="request_type" required>
-                <option value="Request">Request</option>
-                <option value="Maintenance">Maintenance</option>
-                <option value="Incident">Incident</option>
-                <option value="Change">Change</option>
-                <option value="Access">Access</option>
-            </select>
+            <div class="ticket-option-field">
+                <div class="ticket-option-heading">
+                    <label for="request_type">Ticket Type:</label>
+                    <button type="button" class="ticket-option-tooltip" aria-label="Show Ticket Type descriptions" aria-describedby="request-type-tooltip" data-tooltip="Request: Support, not broken or new. | Maintenance: Support, routine work. | Incident: Support, broken. | Change: Configuration state change. | Access: Permissions related request.">?</button>
+                </div>
+                <select id="request_type" name="request_type" aria-describedby="request-type-tooltip" required>
+                    <option value="Request" title="Support, not broken or new.">Request</option>
+                    <option value="Maintenance" title="Support, routine work.">Maintenance</option>
+                    <option value="Incident" title="Support, broken.">Incident</option>
+                    <option value="Change" title="Configuration state change.">Change</option>
+                    <option value="Access" title="Permissions related request.">Access</option>
+                </select>
+                <span id="request-type-tooltip" class="sr-only">Request: Support, not broken or new. Maintenance: Support, routine work. Incident: Support, broken. Change: Configuration state change. Access: Permissions related request.</span>
+            </div>
             <br><br>
             <div class="form-actions">
               {% if sitekey %}
