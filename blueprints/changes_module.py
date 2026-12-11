@@ -197,25 +197,9 @@ def changes_home():
             for change in all_changes
         }
     )
-    summary = {
-        "active": sum(
-            not _is_terminal_change(change) for change in all_changes
-        ),
-        "upcoming": len(
-            _filter_changes(all_changes, "upcoming", None)
-        ),
-        "current": len(
-            _filter_changes(all_changes, "current", None)
-        ),
-        "pending_approval": sum(
-            change.get("change_status") == "in_review"
-            for change in all_changes
-        ),
-    }
     return render_template(
         "changes/changes_dashboard.html",
         changes=changes,
-        summary=summary,
         selected_view=view,
         selected_status=selected_status,
         status_options=status_options,

@@ -335,6 +335,20 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
         self.assertNotIn(b"<script>alert(1)</script>", response.data)
         self.assertIn(b"&lt;script&gt;alert(1)&lt;/script&gt;", response.data)
 
+    def test_dashboard_removes_stat_cards_and_preserves_filters_and_table(self) -> None:
+        self.authenticate("technician", ["itsm_technician"])
+
+        response = self.client.get("/changes/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'class="kpi-grid"', response.data)
+        self.assertNotIn(b'class="kpi-card"', response.data)
+        self.assertIn(b"Change Visibility", response.data)
+        self.assertIn(b'name="view"', response.data)
+        self.assertIn(b'name="status"', response.data)
+        self.assertIn(b"<table", response.data)
+        self.assertIn(b"Patch firewall", response.data)
+
     def test_dashboard_upcoming_filter_only_shows_future_active_changes(self) -> None:
         future_start = datetime.now() + timedelta(days=2)
         past_start = datetime.now() - timedelta(days=2)
