@@ -114,6 +114,40 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
             ],
             ["created", "submit"],
         )
+        self.assertEqual(
+            response.headers["Location"].endswith(
+                "/changes/CHG-2026-0002"
+            ),
+            True,
+        )
+        destination_response = self.client.get(response.headers["Location"])
+        destination_body = destination_response.get_data(as_text=True)
+        self.assertIn("flash success", destination_body)
+        self.assertIn(
+            "Change CHG-2026-0002 submitted successfully.",
+            destination_body,
+        )
+
+    def test_submit_new_invalid_form_does_not_show_success_flash(self) -> None:
+        csrf_token = self.authenticate("technician", ["itsm_technician"])
+
+        response = self.client.post(
+            "/changes/submit-new",
+            data={
+                "csrf_token": csrf_token,
+                "change_short_description": "",
+                "implement_plan": "",
+                "test_accept_plan": "",
+                "rollback_plan": "",
+                "planned_start_timestamp": "",
+                "planned_end_timestamp": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        response_body = response.get_data(as_text=True)
+        self.assertNotIn("flash success", response_body)
+        self.assertIn("Short description is required.", response_body)
 
     def test_submit_new_persists_planning_fields(self) -> None:
         csrf_token = self.authenticate("technician", ["itsm_technician"])

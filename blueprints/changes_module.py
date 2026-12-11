@@ -368,6 +368,10 @@ def submit_new() -> str:
         new_change["change_number"],
         actor,
     )
+    flash(
+        f"Change {new_change['change_number']} submitted successfully.",
+        "success",
+    )
     return redirect(url_for(
         "changes_module.change_detail",
         change_number=new_change["change_number"],
