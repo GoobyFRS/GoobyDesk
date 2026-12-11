@@ -3,6 +3,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import blueprints.api_module as api_module
 import blueprints.appid_module as appid_module
@@ -861,6 +862,117 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertIn("allocated_ports", body)
         self.assertIn("homepage_url", body)
         self.assertIn("service_status", body)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn('name="service_name" value="Broken Service"', body)
+        self.assertIn('name="service_ip" value="999.0.0.1"', body)
+        self.assertIn("text-danger field-error", body)
+        self.assertNotIn("alert--success", body)
+        self.assertNotIn("flash success", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
+
+    def test_service_form_rejects_missing_required_value(self):
+        """A missing required field shows a danger banner and retains entered values."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.post(
+            "/serviceid/submit-new",
+            data={"service_ip": "192.0.2.10"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn("Service Name is required.", body)
+        self.assertIn('name="service_ip" value="192.0.2.10"', body)
+        self.assertNotIn("alert--success", body)
+        self.assertNotIn("flash success", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
+
+    def test_service_create_save_failure_shows_unsuccessful_feedback(self):
+        """A storage failure shows a retained form and red banner on create."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        with patch.object(
+            serviceid_module.ServiceAppIdStore,
+            "save_all",
+            side_effect=OSError("disk unavailable"),
+        ):
+            response = self.client.post(
+                "/serviceid/submit-new",
+                data={
+                    "service_name": "Unsaved Service",
+                    "service_ip": "192.0.2.11",
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn("The ServiceID record could not be saved.", body)
+        self.assertIn('name="service_name" value="Unsaved Service"', body)
+        self.assertIn('name="service_ip" value="192.0.2.11"', body)
+        self.assertNotIn("alert--success", body)
+        self.assertNotIn("flash success", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [])
+
+    def test_service_create_link_sync_failure_rolls_back_record(self):
+        """A customer-link failure rolls back creation and shows red feedback."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        with patch(
+            "blueprints.crm_module.save_customers_file",
+            side_effect=OSError("customer storage unavailable"),
+        ):
+            response = self.client.post(
+                "/serviceid/submit-new",
+                data={
+                    "service_name": "Unsaved Linked Service",
+                    "service_ip": "192.0.2.12",
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn("The ServiceID record could not be saved.", body)
+        self.assertIn(
+            'name="service_name" value="Unsaved Linked Service"',
+            body,
+        )
+        self.assertNotIn("alert--success", body)
         self.assertNotIn("flash success", body)
         with open(service_file, "r", encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), [])
@@ -1142,9 +1254,110 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         )
 
         self.assertEqual(response.status_code, 400)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn("text-danger field-error", body)
+        self.assertIn('name="service_ip" value="not-an-address"', body)
+        self.assertNotIn("alert--success", body)
         self.assertNotIn("flash success", response.get_data(as_text=True))
         with open(service_file, "r", encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), [original_service])
+
+    def test_service_edit_save_failure_shows_unsuccessful_feedback(self):
+        """A storage failure shows a red banner and retained edit values."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        original_service = {
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Existing Service",
+            "service_ip": "192.0.2.20",
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [original_service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        with patch.object(
+            serviceid_module.ServiceAppIdStore,
+            "save_all",
+            side_effect=OSError("disk unavailable"),
+        ):
+            response = self.client.post(
+                "/serviceid/edit/service-123",
+                data={
+                    "service_name": "Unsaved Edit",
+                    "service_ip": "192.0.2.21",
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn("The ServiceID record could not be saved.", body)
+        self.assertIn('name="service_name" value="Unsaved Edit"', body)
+        self.assertIn('name="service_ip" value="192.0.2.21"', body)
+        self.assertNotIn("alert--success", body)
+        self.assertNotIn("flash success", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [original_service])
+
+    def test_service_edit_link_sync_failure_rolls_back_update(self):
+        """A customer-link failure rolls back the edit and shows red feedback."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        original_service = {
+            "uuid": "service-123",
+            "service_id": "SRV-2026-0001",
+            "service_name": "Existing Service",
+            "service_ip": "192.0.2.20",
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [original_service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        with patch(
+            "blueprints.crm_module.save_customers_file",
+            side_effect=OSError("customer storage unavailable"),
+        ):
+            response = self.client.post(
+                "/serviceid/edit/service-123",
+                data={
+                    "service_name": "Unsaved Linked Edit",
+                    "service_ip": "192.0.2.22",
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        body = response.get_data(as_text=True)
+        self.assertIn('class="alert alert--danger"', body)
+        self.assertIn("The ServiceID record could not be saved.", body)
+        self.assertIn('name="service_name" value="Unsaved Linked Edit"', body)
+        self.assertNotIn("alert--success", body)
+        self.assertNotIn("flash success", body)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            rolled_back_services = json.load(handle)
+        self.assertEqual(len(rolled_back_services), 1)
+        self.assertEqual(rolled_back_services[0]["uuid"], "service-123")
+        self.assertEqual(
+            rolled_back_services[0]["service_name"],
+            "Existing Service",
+        )
+        self.assertEqual(
+            rolled_back_services[0]["service_ip"],
+            "192.0.2.20",
+        )
 
     def test_service_edit_shows_success_feedback_after_valid_update(self):
         """A valid edit redirects to the profile with a green success flash."""

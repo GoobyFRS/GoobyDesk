@@ -265,16 +265,19 @@ def _service_form_error(
     form: dict,
     errors: dict[str, str],
     service: dict | None = None,
+    message: str | None = None,
+    status_code: int = 400,
 ):
     """Render a submitted service form with validation errors."""
     from blueprints.crm_module import load_customers_file
 
     display_service = normalize_service_record(service or {})
     display_service.update(form)
-    message = "; ".join(
-        f"{field_name}: {error}"
-        for field_name, error in errors.items()
-    )
+    if message is None:
+        message = "; ".join(
+            f"{field_name}: {error}"
+            for field_name, error in errors.items()
+        )
     return render_template(
         "serviceid/submit_new.html",
         error=message,
@@ -288,7 +291,7 @@ def _service_form_error(
         customers=load_customers_file(),
         selected_customer_id=str(form.get("customer_id") or ""),
         selected_customer_uuid=str(form.get("customer_uuid") or ""),
-    ), 400
+    ), status_code
 
 
 def _infer_legacy_profile(values: dict, existing_profile: str) -> str:
@@ -567,17 +570,60 @@ def edit_service(uuid):
         )
         return _service_form_error(actor, form, errors, service)
 
-    service.clear()
-    service.update(updated_service)
-
     store = _get_service_appid_store()
     try:
-        store.save_all(services)
+        updated_services = [
+            updated_service
+            if record.get("uuid") == uuid
+            else record
+            for record in services
+        ]
+        store.save_all(updated_services)
     except Exception:
         logger.exception("SERVICEID MODULE - Service update failed actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
-        raise
+        return _service_form_error(
+            actor,
+            form,
+            {},
+            service,
+            "The ServiceID record could not be saved. Please try again.",
+            status_code=503,
+        )
 
-    _sync_customer_service_links(service, previous_customer_uuid=previous_customer_uuid or None)
+    try:
+        _sync_customer_service_links(
+            updated_service,
+            previous_customer_uuid=previous_customer_uuid or None,
+        )
+    except Exception:
+        logger.exception(
+            "SERVICEID MODULE - Service update link sync failed "
+            "actor=%s service_id=%s uuid=%s",
+            _pseudonymize_actor(actor),
+            updated_service.get("service_id"),
+            uuid,
+        )
+        try:
+            store.save_all(services)
+        except Exception:
+            logger.exception(
+                "SERVICEID MODULE - Service update rollback failed "
+                "actor=%s service_id=%s uuid=%s",
+                _pseudonymize_actor(actor),
+                updated_service.get("service_id"),
+                uuid,
+            )
+        return _service_form_error(
+            actor,
+            form,
+            {},
+            service,
+            "The ServiceID record could not be saved. Please try again.",
+            status_code=503,
+        )
+
+    service.clear()
+    service.update(updated_service)
 
     logger.info("SERVICEID MODULE - Service updated actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
     flash(f"ServiceID {service.get('service_id') or uuid} updated.", "success")
@@ -659,9 +705,46 @@ def new_service():
             _pseudonymize_actor(actor),
             new_record.get("service_id"),
         )
-        raise
+        return _service_form_error(
+            actor,
+            form,
+            {},
+            None,
+            "The ServiceID record could not be saved. Please try again.",
+            status_code=503,
+        )
 
-    _sync_customer_service_links(new_record)
+    try:
+        _sync_customer_service_links(new_record)
+    except Exception:
+        logger.exception(
+            "SERVICEID MODULE - Service creation link sync failed "
+            "actor=%s service_id=%s",
+            _pseudonymize_actor(actor),
+            new_record.get("service_id"),
+        )
+        services = [
+            record
+            for record in services
+            if record.get("uuid") != new_record.get("uuid")
+        ]
+        try:
+            store.save_all(services)
+        except Exception:
+            logger.exception(
+                "SERVICEID MODULE - Service creation rollback failed "
+                "actor=%s service_id=%s",
+                _pseudonymize_actor(actor),
+                new_record.get("service_id"),
+            )
+        return _service_form_error(
+            actor,
+            form,
+            {},
+            None,
+            "The ServiceID record could not be saved. Please try again.",
+            status_code=503,
+        )
 
     logger.info(
         "SERVICEID MODULE - Service created actor=%s service_id=%s "
