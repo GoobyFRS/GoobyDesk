@@ -320,11 +320,18 @@ def home():
             logging.debug("EMAIL_ENABLED is false. Skipping email for %s.", ticket_number)
 
         try:
-            local_webhook_handler.notify_ticket_event(ticket_number, new_ticket.get("ticket_subject"), "Open")
-            logging.info("Webhook notifications for %s sent successfully.", ticket_number)
-        except Exception as e:
+            webhook_results = local_webhook_handler.notify_ticket_event(
+                ticket_number,
+                new_ticket.get("ticket_subject"),
+                "Open",
+            )
+            local_webhook_handler.log_notification_results(ticket_number, webhook_results)
+        except Exception:
             logging.error("Failed to send webhook notifications for %s", ticket_number)
-            logging.debug("Webhook notification exception for %s: %s", ticket_number, str(e))
+            logging.debug(
+                "Webhook notification handler raised an unexpected exception for %s",
+                ticket_number,
+            )
 
         flash(f"Ticket {ticket_number} has been submitted successfully!", "success")
         return redirect(url_for("home"))

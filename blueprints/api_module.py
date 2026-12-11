@@ -88,12 +88,12 @@ def tailscale_webhook():
         logger.info("API INGEST - Tailscale Notification created; ticket_number=%s", ticket_number)
 
         try:
-            local_webhook_handler.notify_ticket_event(
+            notification_results = local_webhook_handler.notify_ticket_event(
                 ticket_number=ticket_number,
                 ticket_status="Open",
                 ticket_subject=ticket_subject
                 )
-            logger.info("API INGEST - Ticket %s created and notifications sent.", ticket_number)
+            local_webhook_handler.log_notification_results(ticket_number, notification_results)
         except Exception:
             logger.exception("API INGEST - Failed to send ticket status notifications for %s", ticket_number)
 
@@ -168,12 +168,12 @@ def uptime_kuma_webhook():
         logger.info("API INGEST - Uptime-Kuma Notification %s created (status=%s)", ticket_number, status_text)
 
         try:
-            local_webhook_handler.notify_ticket_event(
+            notification_results = local_webhook_handler.notify_ticket_event(
                 ticket_number=ticket_number,
                 ticket_status="Open",
                 ticket_subject=ticket_subject
             )
-            logger.info("API INGEST - Ticket %s status notifications sent.", ticket_number)
+            local_webhook_handler.log_notification_results(ticket_number, notification_results)
         except Exception:
             logger.exception("API INGEST - Failed to send ticket status notifications for %s", ticket_number)
 
@@ -260,12 +260,12 @@ def librenms_webhook():
         logger.info("API INGEST - LibreNMS Notification %s created (severity=%s)", ticket_number, severity or 'unknown')
 
         try:
-            local_webhook_handler.notify_ticket_event(
+            notification_results = local_webhook_handler.notify_ticket_event(
                 ticket_number=ticket_number,
                 ticket_status="Open",
                 ticket_subject=ticket_subject
             )
-            logger.info("API INGEST - Ticket %s status notifications sent.", ticket_number)
+            local_webhook_handler.log_notification_results(ticket_number, notification_results)
         except Exception:
             logger.exception("API INGEST - Failed to send ticket status notifications for %s", ticket_number)
 

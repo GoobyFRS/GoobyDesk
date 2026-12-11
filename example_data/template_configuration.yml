@@ -31,17 +31,12 @@ email:
 
 # Chat Webhooks
 webhooks:
-  # Discord Support
   discord:
-    enabled: false  # true / false - false by default.
-    webhook_url: ""
-
-  # Slack Support
+    enabled: true
+    webhook_url: "https://discord.com/api/webhooks/example"
   slack:
-    enabled: false  # true / false - false by default.
+    enabled: false
     webhook_url: ""
-
-  # Microsoft Teams Support
   teams365:
-    enabled: false  # true / false - false by default.
+    enabled: false
     webhook_url: ""

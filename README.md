@@ -14,9 +14,6 @@ GoobyDesk is a Python3, Flask-based web application with simple YAML configurati
 
 > Lightweight, Readable, Ops-Friendly
 
-See [Changes Module operations and migration](docs/changes.md) for the
-change-request lifecycle, approval policy, data files, and migration procedure.
-
 ## Screenshots
 
 ### Home/Index/Ticket Submission
