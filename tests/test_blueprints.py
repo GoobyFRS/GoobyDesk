@@ -775,6 +775,11 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
             services[0]["app_profile"]["fields"]["player_limit"],
             10,
         )
+        dashboard_response = self.client.get("/serviceid/")
+        dashboard_body = dashboard_response.get_data(as_text=True)
+        self.assertIn("ServiceID SRV-", dashboard_body)
+        self.assertIn("flash success", dashboard_body)
+
         profile_response = self.client.get(f"/serviceid/profile/{services[0]['uuid']}")
         self.assertIn("Service IPv4:</strong> 192.0.2.10", profile_response.get_data(as_text=True))
         self.assertIn("Service IPv6:</strong> 2001:db8::10", profile_response.get_data(as_text=True))
@@ -856,6 +861,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertIn("allocated_ports", body)
         self.assertIn("homepage_url", body)
         self.assertIn("service_status", body)
+        self.assertNotIn("flash success", body)
         with open(service_file, "r", encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), [])
 
@@ -1022,8 +1028,50 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         )
 
         self.assertEqual(response.status_code, 400)
+        self.assertNotIn("flash success", response.get_data(as_text=True))
         with open(service_file, "r", encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), [original_service])
+
+    def test_service_edit_shows_success_feedback_after_valid_update(self):
+        """A valid edit redirects to the profile with a green success flash."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(
+            service_file,
+            [{
+                "uuid": "service-123",
+                "service_id": "SRV-2026-0001",
+                "service_name": "Existing Service",
+                "service_ip": "192.0.2.20",
+            }],
+        )
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.post(
+            "/serviceid/edit/service-123",
+            data={
+                "service_name": "Updated Service",
+                "service_ip": "192.0.2.21",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.headers["Location"].endswith("/serviceid/profile/service-123"),
+            True,
+        )
+
+        profile_response = self.client.get(response.headers["Location"])
+        profile_body = profile_response.get_data(as_text=True)
+        self.assertIn("flash success", profile_body)
+        self.assertIn("ServiceID SRV-2026-0001 updated.", profile_body)
 
     def test_service_csv_import_rejects_invalid_row_without_writing(self):
         """CSV row validation reports errors and does not persist the row."""
