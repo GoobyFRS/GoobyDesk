@@ -53,11 +53,18 @@
                                     {% set stored_fields = stored_profile.get('fields', {}) %}
                                     {% for field in profile.fields %}
                                         {% set form_key = 'app_' ~ field.key %}
-                                        {% set app_value = submitted_form.get(form_key, stored_fields.get(field.key, '') if stored_profile.get('profile') == profile_key else '') %}
+                                        {% set stored_value = stored_fields.get(field.key, field.default) if stored_profile.get('profile') == profile_key else field.default %}
+                                        {% set app_value = submitted_form.get(form_key, stored_value if stored_value is not none else '') %}
                                         <div class="serviceid-field">
                                             <label for="{{ form_key }}">{{ field.label }}</label>
                                             {% if field.kind == 'textarea' %}
                                                 <textarea id="{{ form_key }}" name="{{ form_key }}" maxlength="{{ field.max_length }}">{{ app_value }}</textarea>
+                                            {% elif field.kind == 'enum' %}
+                                                <select id="{{ form_key }}" name="{{ form_key }}">
+                                                    {% for choice, label in field.choices %}
+                                                        <option value="{{ choice }}" {% if app_value == choice %}selected{% endif %}>{{ label }}</option>
+                                                    {% endfor %}
+                                                </select>
                                             {% elif field.kind in ['int', 'float'] %}
                                                 <input
                                                     type="number"
@@ -70,7 +77,7 @@
                                                 >
                                             {% else %}
                                                 <input
-                                                    type="{{ 'password' if field.kind == 'secret' else 'text' }}"
+                                                    type="{{ 'password' if field.kind == 'secret' else 'email' if field.kind == 'email' else 'url' if field.kind == 'url' else 'text' }}"
                                                     id="{{ form_key }}"
                                                     name="{{ form_key }}"
                                                     value="{% if field.kind != 'secret' %}{{ app_value }}{% endif %}"

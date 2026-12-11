@@ -27,6 +27,7 @@ class FieldSpec:
     max_value: float | None = None
     readonly: bool = False
     legacy_aliases: tuple[str, ...] = ()
+    default: Any = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,15 @@ HOSTING_TYPE_CHOICES = (
     ("container", "Container"),
     ("bare_metal", "Bare Metal"),
     ("instance", "Instance"),
+    ("static_site", "Static Site"),
+    ("other", "Other"),
+)
+WEB_SERVER_ENGINE_CHOICES = (
+    ("caddy", "Caddy"),
+    ("nginx", "NGINX"),
+    ("apache", "Apache"),
+    ("litespeed", "LiteSpeed"),
+    ("lighttpd", "Lighttpd"),
     ("other", "Other"),
 )
 PLATFORM_CHOICES = (
@@ -248,10 +258,28 @@ APP_PROFILES = {
         "web_server",
         "Web Server",
         (
-            FieldSpec("engine", "Web Server Engine", "text",
-                      legacy_aliases=("web_server_engine",)),
+            FieldSpec(
+                "engine",
+                "Web Server Engine",
+                "enum",
+                choices=WEB_SERVER_ENGINE_CHOICES,
+                legacy_aliases=("web_server_engine",),
+                default="caddy",
+            ),
             FieldSpec("document_root", "Document Root", "text",
                       max_length=1024),
+        ),
+    ),
+    "nextcloud": AppProfileSpec(
+        "nextcloud",
+        "Nextcloud",
+        (
+            FieldSpec("version", "Version", "text",
+                      legacy_aliases=("nextcloud_version",)),
+            FieldSpec("data_directory", "Data Directory", "text",
+                      legacy_aliases=("nextcloud_data_directory",)),
+            FieldSpec("admin_url", "Admin URL", "url", max_length=2048,
+                      legacy_aliases=("nextcloud_admin_url",)),
         ),
     ),
 }
@@ -293,6 +321,8 @@ def _value_for(raw: Mapping[str, Any], field: FieldSpec) -> Any:
 
 def _default_for(field: FieldSpec) -> Any:
     """Return a stable default value for a field."""
+    if field.default is not None:
+        return copy.deepcopy(field.default)
     if field.kind == "bool":
         return False
     if field.kind in {"tags", "ports"}:
@@ -412,21 +442,43 @@ def _nested_fields(raw: Mapping[str, Any]) -> dict[str, Any]:
 def _infer_profile(raw: Mapping[str, Any]) -> str:
     """Infer a legacy application's profile identifier."""
     raw_type = str(raw.get("type") or raw.get("service_type") or "").lower()
-    if raw_type in {"minecraft", "mumble", "web_server"}:
+    if raw_type in APP_PROFILES:
         return raw_type
-    nested_profiles = ("minecraft", "mumble", "web_server")
-    for profile_key in nested_profiles:
+    for profile_key in APP_PROFILES:
         if isinstance(raw.get(profile_key), Mapping):
             return profile_key
+    nextcloud_profile_keys = _profile_source_keys(APP_PROFILES["nextcloud"])
+    if any(
+        key in raw and raw.get(key) not in (None, "")
+        for key in nextcloud_profile_keys - {"version"}
+    ):
+        return "nextcloud"
     legacy_profile_keys = {
-        "minecraft": _profile_source_keys(APP_PROFILES["minecraft"]),
-        "mumble": _profile_source_keys(APP_PROFILES["mumble"]),
-        "web_server": _profile_source_keys(APP_PROFILES["web_server"]),
+        profile_key: _profile_source_keys(profile)
+        for profile_key, profile in APP_PROFILES.items()
+        if profile_key not in {"none", "nextcloud"}
     }
     for profile_key, field_keys in legacy_profile_keys.items():
         if any(key in raw and raw.get(key) not in (None, "") for key in field_keys):
             return profile_key
     return "none"
+
+
+def _normalize_profile_value(field: FieldSpec, value: Any) -> Any:
+    """Normalize legacy profile enum labels to canonical choice values."""
+    if field.kind != "enum" or value in (None, ""):
+        return value
+
+    cleaned_value = str(value).strip()
+    folded_value = cleaned_value.casefold()
+    for choice, label in field.choices:
+        if folded_value in {choice.casefold(), label.casefold()}:
+            return choice
+
+    choice_values = {choice for choice, _label in field.choices}
+    if "other" in choice_values:
+        return "other"
+    return cleaned_value
 
 
 def _profile_payload(raw: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -450,10 +502,19 @@ def _profile_payload(raw: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         sources = {**raw, **nested}
     for field in profile.fields:
         if field.key in fields:
+            fields[field.key] = _normalize_profile_value(
+                field,
+                fields[field.key],
+            )
             continue
         value = _value_for(sources, field)
         if value is not _MISSING:
-            fields[field.key] = copy.deepcopy(value)
+            fields[field.key] = _normalize_profile_value(
+                field,
+                copy.deepcopy(value),
+            )
+        elif field.default is not None:
+            fields[field.key] = copy.deepcopy(field.default)
     return profile_key, fields
 
 
@@ -488,6 +549,7 @@ def _normalize_service_type(normalized: dict[str, Any],
         "minecraft": "game_server",
         "mumble": "application_server",
         "web_server": "web_server",
+        "nextcloud": "application_server",
     }
     normalized["service_type"] = profile_types.get(
         legacy_type,
@@ -697,6 +759,8 @@ def _validate_app_profile(
     for field in profile.fields:
         form_key = f"app_{field.key}"
         if form_key not in form:
+            if field.default is not None:
+                cleaned_fields[field.key] = copy.deepcopy(field.default)
             continue
         raw_value = form.get(form_key)
         if field.kind == "secret" and raw_value in (None, "") and previous_fields:

@@ -906,8 +906,31 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         ]
         self.assertEqual(section_positions, sorted(section_positions))
         self.assertIn('data-app-profile="minecraft"', body)
+        self.assertIn('data-app-profile="nextcloud"', body)
         self.assertIn('name="app_rcon_password"', body)
         self.assertIn('id="hosting_type"', body)
+        self.assertIn('<option value="static_site"', body)
+        self.assertIn(">Static Site</option>", body)
+        self.assertIn('<select id="app_engine" name="app_engine">', body)
+        for engine, label in (
+            ("caddy", "Caddy"),
+            ("nginx", "NGINX"),
+            ("apache", "Apache"),
+            ("litespeed", "LiteSpeed"),
+            ("lighttpd", "Lighttpd"),
+            ("other", "Other"),
+        ):
+            self.assertIn(
+                f'<option value="{engine}"',
+                body,
+            )
+            self.assertIn(f">{label}</option>", body)
+        self.assertIn(
+            '<option value="caddy" selected>Caddy</option>',
+            body,
+        )
+        self.assertIn('name="app_data_directory"', body)
+        self.assertIn('name="app_admin_url"', body)
         self.assertNotIn('name="server_type"', body)
         self.assertIn('type="password"', body)
         self.assertIn(
@@ -922,6 +945,97 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
             '<option value="pending" selected>Pending</option>',
             body,
         )
+
+    def test_service_profile_options_save_and_reload(self):
+        """Hosting and application profile choices survive save and edit."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        create_response = self.client.post(
+            "/serviceid/submit-new",
+            data={
+                "service_name": "Nextcloud Site",
+                "hosting_type": "static_site",
+                "app_profile": "nextcloud",
+                "app_version": "31.0.0",
+                "app_data_directory": "/srv/nextcloud",
+                "app_admin_url": "https://cloud.example.test",
+            },
+        )
+
+        self.assertEqual(create_response.status_code, 302)
+        with open(service_file, "r", encoding="utf-8") as handle:
+            services = json.load(handle)
+        service = services[0]
+        self.assertEqual(service["hosting_type"], "static_site")
+        self.assertEqual(service["app_profile"]["profile"], "nextcloud")
+        self.assertEqual(
+            service["app_profile"]["fields"],
+            {
+                "version": "31.0.0",
+                "data_directory": "/srv/nextcloud",
+                "admin_url": "https://cloud.example.test",
+            },
+        )
+
+        service_uuid = service["uuid"]
+        edit_response = self.client.get(f"/serviceid/edit/{service_uuid}")
+        edit_body = edit_response.get_data(as_text=True)
+        self.assertIn(
+            '<option value="static_site" selected>Static Site</option>',
+            edit_body,
+        )
+        self.assertIn(
+            '<option value="nextcloud" selected>Nextcloud</option>',
+            edit_body,
+        )
+        self.assertIn('value="/srv/nextcloud"', edit_body)
+
+        profile_response = self.client.get(f"/serviceid/profile/{service_uuid}")
+        profile_body = profile_response.get_data(as_text=True)
+        self.assertIn("Application Profile:</strong> Nextcloud", profile_body)
+        self.assertIn("Version:</strong> 31.0.0", profile_body)
+        self.assertIn("Admin URL:</strong> https://cloud.example.test", profile_body)
+
+        for engine in (
+            "caddy",
+            "nginx",
+            "apache",
+            "litespeed",
+            "lighttpd",
+            "other",
+        ):
+            update_response = self.client.post(
+                f"/serviceid/edit/{service_uuid}",
+                data={
+                    "app_profile": "web_server",
+                    "app_engine": engine,
+                    "app_document_root": "/var/www/site",
+                },
+            )
+            self.assertEqual(update_response.status_code, 302)
+
+            with open(service_file, "r", encoding="utf-8") as handle:
+                stored_service = json.load(handle)[0]
+            self.assertEqual(
+                stored_service["app_profile"]["fields"]["engine"],
+                engine,
+            )
+
+            edit_response = self.client.get(f"/serviceid/edit/{service_uuid}")
+            self.assertIn(
+                f'<option value="{engine}" selected>',
+                edit_response.get_data(as_text=True),
+            )
 
     def test_service_profile_masks_and_exposes_secret_copy_control(self):
         """Profile secrets are masked and copyable but not prefilled on edit."""
