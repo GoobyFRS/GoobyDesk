@@ -10,6 +10,7 @@ from datetime import datetime
 from flask import (
     Blueprint,
     current_app,
+    flash,
     redirect,
     render_template,
     request,
@@ -566,6 +567,7 @@ def edit_service(uuid):
     _sync_customer_service_links(service, previous_customer_uuid=previous_customer_uuid or None)
 
     logger.info("SERVICEID MODULE - Service updated actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+    flash(f"ServiceID {service.get('service_id') or uuid} updated.", "success")
     return redirect(url_for("serviceid_module.service_profile", uuid=uuid))
 
 
@@ -655,4 +657,5 @@ def new_service():
         new_record.get("service_id"),
         new_record.get("service_name"),
     )
+    flash(f"ServiceID {new_record.get('service_id')} created.", "success")
     return redirect(url_for("serviceid_module.serviceid_dashboard"))
