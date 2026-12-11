@@ -19,9 +19,14 @@ application-specific cards or parsing to the blueprint or templates.
 Use a `FieldSpec.kind` that matches the value:
 
 - `text`, `textarea`, `email`, `url`, `hostname`
+- `enum` with a tuple of value/label choices
 - `int`, `float`, `bool`
 - `ipv4`, `ipv6`, `ports`, `tags`
 - `secret` for a masked password or token
+
+Use `default` for a canonical value that should be selected when a profile is
+new or a legacy record does not provide one. For example, the Web Server
+profile uses an `engine` enum with `caddy` as its default.
 
 Each profile field becomes `app_profile.fields.<key>` in the stored record.
 The form is generated automatically, inactive profile groups are disabled,

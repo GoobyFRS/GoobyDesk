@@ -149,6 +149,45 @@ class ServiceIdNormalizationTests(unittest.TestCase):
 
         self.assertEqual(normalized, raw)
 
+    def test_normalizes_web_server_engines_and_nextcloud_fields(self):
+        """Legacy profile labels normalize into supported canonical values."""
+        web_server = normalize_service_record({
+            "service_name": "Legacy Web",
+            "app_profile": "web_server",
+            "web_server_engine": "NGINX",
+        })
+        unknown_engine = normalize_service_record({
+            "service_name": "Other Web",
+            "app_profile": "web_server",
+            "web_server_engine": "Lighttpd",
+        })
+        nextcloud = normalize_service_record({
+            "service_name": "Cloud",
+            "type": "nextcloud",
+            "nextcloud_version": "31.0.0",
+            "nextcloud_data_directory": "/srv/nextcloud",
+            "nextcloud_admin_url": "https://cloud.example.test",
+        })
+
+        self.assertEqual(
+            web_server["app_profile"]["fields"]["engine"],
+            "nginx",
+        )
+        self.assertEqual(
+            unknown_engine["app_profile"]["fields"]["engine"],
+            "other",
+        )
+        self.assertEqual(nextcloud["service_type"], "application_server")
+        self.assertEqual(nextcloud["app_profile"]["profile"], "nextcloud")
+        self.assertEqual(
+            nextcloud["app_profile"]["fields"],
+            {
+                "version": "31.0.0",
+                "data_directory": "/srv/nextcloud",
+                "admin_url": "https://cloud.example.test",
+            },
+        )
+
     def test_maps_legacy_operational_and_lifecycle_values(self):
         """Legacy active and provisioning values stay distinct."""
         active = normalize_service_record({"status": "active"})
@@ -223,6 +262,16 @@ class ServiceIdValidationTests(unittest.TestCase):
                 self.assertIn(field_name, errors)
                 self.assertNotIn(field_name, updates)
 
+    def test_accepts_static_site_hosting_type(self):
+        """Static Site is a supported normalized hosting type."""
+        form = self.valid_form()
+        form["hosting_type"] = "static_site"
+
+        updates, errors = validate_form(form)
+
+        self.assertEqual(errors, {})
+        self.assertEqual(updates["hosting_type"], "static_site")
+
     def test_optional_network_values_can_be_cleared(self):
         """Blank optional IP fields are accepted instead of raising."""
         form = self.valid_form()
@@ -270,7 +319,7 @@ class ServiceIdValidationTests(unittest.TestCase):
     def test_rejects_unknown_profile_and_profile_fields(self):
         """Unregistered profile ids and fields are rejected."""
         unknown_profile = self.valid_form()
-        unknown_profile["app_profile"] = "nextcloud"
+        unknown_profile["app_profile"] = "unsupported"
         _, profile_errors = validate_form(unknown_profile)
 
         unknown_field = self.valid_form()
@@ -280,6 +329,70 @@ class ServiceIdValidationTests(unittest.TestCase):
 
         self.assertIn("app_profile", profile_errors)
         self.assertIn("app_rcon_port", field_errors)
+
+    def test_web_server_engine_choices_and_default(self):
+        """Web Server accepts each supported engine and defaults to Caddy."""
+        for engine in ("caddy", "nginx", "apache", "other"):
+            with self.subTest(engine=engine):
+                form = self.valid_form()
+                form.update({
+                    "app_profile": "web_server",
+                    "app_engine": engine,
+                })
+
+                updates, errors = validate_form(form)
+
+                self.assertEqual(errors, {})
+                self.assertEqual(
+                    updates["app_profile"]["fields"]["engine"],
+                    engine,
+                )
+
+        default_form = self.valid_form()
+        default_form["app_profile"] = "web_server"
+        default_updates, default_errors = validate_form(default_form)
+        self.assertEqual(default_errors, {})
+        self.assertEqual(
+            default_updates["app_profile"]["fields"]["engine"],
+            "caddy",
+        )
+
+        invalid_form = self.valid_form()
+        invalid_form.update({
+            "app_profile": "web_server",
+            "app_engine": "lighttpd",
+        })
+        _, invalid_errors = validate_form(invalid_form)
+        self.assertIn("app_engine", invalid_errors)
+
+    def test_accepts_nextcloud_profile_values(self):
+        """Nextcloud values use the declarative profile validators."""
+        form = self.valid_form()
+        form.update({
+            "app_profile": "nextcloud",
+            "app_version": "31.0.0",
+            "app_data_directory": "/var/lib/nextcloud",
+            "app_admin_url": "https://cloud.example.test",
+        })
+
+        updates, errors = validate_form(form)
+
+        self.assertEqual(errors, {})
+        self.assertEqual(
+            updates["app_profile"],
+            {
+                "profile": "nextcloud",
+                "fields": {
+                    "version": "31.0.0",
+                    "data_directory": "/var/lib/nextcloud",
+                    "admin_url": "https://cloud.example.test",
+                },
+            },
+        )
+
+        form["app_admin_url"] = "javascript:alert(1)"
+        _, invalid_errors = validate_form(form)
+        self.assertIn("app_admin_url", invalid_errors)
 
     def test_blank_secret_keeps_existing_value(self):
         """An unchanged blank secret keeps the current value on edit."""

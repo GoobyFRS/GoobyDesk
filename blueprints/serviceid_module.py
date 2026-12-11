@@ -299,11 +299,24 @@ def _infer_legacy_profile(values: dict, existing_profile: str) -> str:
     profile_by_type = {
         "game_server": "minecraft",
         "web_server": "web_server",
+        "nextcloud": "nextcloud",
     }
     if service_type in profile_by_type:
         return profile_by_type[service_type]
-    for profile_key in ("minecraft", "mumble", "web_server"):
-        profile = APP_PROFILES[profile_key]
+    nextcloud_profile = APP_PROFILES["nextcloud"]
+    for field in nextcloud_profile.fields:
+        if field.key == "version":
+            continue
+        value = _first_csv_value(
+            values,
+            f"app_{field.key}",
+            *field.legacy_aliases,
+        )
+        if value not in ("", "0"):
+            return "nextcloud"
+    for profile_key, profile in APP_PROFILES.items():
+        if profile_key in {"none", "nextcloud"}:
+            continue
         for field in profile.fields:
             value = _first_csv_value(
                 values,
