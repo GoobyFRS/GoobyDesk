@@ -84,6 +84,29 @@ class BlueprintRouteTests(unittest.TestCase):
             self.assertTrue(hasattr(module, "logger"))
             self.assertEqual(module.logger.name, module.__name__)
 
+    def test_ticket_option_tooltips_describe_each_option(self):
+        """Ticket category selects expose accessible descriptions for every option."""
+        response = self.client.get("/")
+        body = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('title="1 person or inconvenient."', body)
+        self.assertIn('title="3+ persons or major work degradation."', body)
+        self.assertIn('title="Work stoppage."', body)
+        self.assertIn('title="Best effort."', body)
+        self.assertIn('title="Next business day."', body)
+        self.assertIn('title="Same day support."', body)
+        self.assertIn('title="Immediate support."', body)
+        self.assertIn('title="Support, not broken or new."', body)
+        self.assertIn('title="Support, routine work."', body)
+        self.assertIn('title="Support, broken."', body)
+        self.assertIn('title="Configuration state change."', body)
+        self.assertIn('title="Permissions related request."', body)
+        self.assertIn('aria-describedby="ticket-impact-tooltip"', body)
+        self.assertIn('aria-describedby="ticket-urgency-tooltip"', body)
+        self.assertIn('aria-describedby="request-type-tooltip"', body)
+        self.assertIn('class="ticket-option-tooltip"', body)
+
     def test_appid_blueprint_has_standard_route_schema(self):
         """The AppID blueprint should expose the same CRUD-style route layout used across modules."""
         self.assertTrue(hasattr(appid_module, "appid_dashboard"))
