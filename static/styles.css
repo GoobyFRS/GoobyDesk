@@ -587,6 +587,62 @@ button:focus-visible,
     outline-offset: 2px;
 }
 
+.ticket-option-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ticket-option-heading label {
+    margin-bottom: 0;
+}
+
+.ticket-option-tooltip {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    margin: 10px 0 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--panel);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
+    cursor: help;
+}
+
+.ticket-option-tooltip::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    z-index: 20;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    width: 280px;
+    max-width: 70vw;
+    transform: translateX(-50%);
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.ticket-option-tooltip:hover::after,
+.ticket-option-tooltip:focus-visible::after {
+    opacity: 1;
+    visibility: visible;
+}
+
 textarea {
     height: 100px;
     resize: both;
