@@ -186,12 +186,12 @@ def update_ticket_status(ticket_number, ticket_status):
     logger.info("ITSM MODULE - Ticket %s status updated to %s by %s", ticket_number, ticket_status, _pseudonymize_actor(logged_in_tech))
 
     try:
-        local_webhook_handler.notify_ticket_event(
+        notification_results = local_webhook_handler.notify_ticket_event(
             ticket_number=ticket_number,
             ticket_status=canonical_status,
             ticket_subject=ticket_subject,
         )
-        logger.info("ITSM MODULE - Ticket %s status update notifications sent successfully.", ticket_number)
+        local_webhook_handler.log_notification_results(ticket_number, notification_results)
     except Exception:
         logger.exception("ITSM MODULE - Failed to send ticket status notifications for %s", ticket_number)
 

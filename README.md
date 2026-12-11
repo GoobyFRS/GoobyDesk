@@ -2,9 +2,9 @@
 
 The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Families, and One Man MSPs.
 
-**Current Version:**  v1.1.14
+**Current Version:**  v1.1.15
 
-**Revision Date:** 2026.12.10
+**Revision Date:** 2026.12.11
 
 [GoobyDesk Repo Wiki](https://github.com/GoobyFRS/GoobyDesk/wiki) & [Production Deployment Guide](https://github.com/GoobyFRS/GoobyDesk/wiki/Production-Deployment-Guide).
 
@@ -16,6 +16,33 @@ GoobyDesk is a Python3, Flask-based web application with simple YAML configurati
 
 See [Changes Module operations and migration](docs/changes.md) for the
 change-request lifecycle, approval policy, data files, and migration procedure.
+
+## Chat Webhook Configuration
+
+Configure Discord, Slack, and Microsoft Teams under `webhooks` in
+`prod_data/configuration.yml`:
+
+```yaml
+webhooks:
+  discord:
+    enabled: true
+    webhook_url: "https://discord.com/api/webhooks/example"
+  slack:
+    enabled: false
+    webhook_url: ""
+  teams365:
+    enabled: false
+    webhook_url: ""
+```
+
+Restart GoobyDesk after changing this configuration. The nested `webhooks`
+layout takes precedence over legacy top-level `discord`, `slack`, and
+`teams365` sections. Existing top-level legacy sections remain supported for
+migration but should be moved into `webhooks` when updating an installation.
+
+When migrating, copy each service's `enabled` and `webhook_url` values under
+`webhooks`, remove or leave the legacy sections unchanged, and restart the
+application. Never share a real webhook URL in logs or issue reports.
 
 ## Screenshots
 
