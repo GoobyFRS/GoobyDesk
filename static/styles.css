@@ -1041,42 +1041,6 @@ a:hover {
    Reporting
    ========================================================== */
 
-.kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 15px;
-    margin: 20px 0;
-}
-
-.kpi-card {
-    background: var(--panel-alt);
-
-    border: 1px solid var(--border);
-    border-radius: 6px;
-
-    padding: 15px;
-
-    text-align: center;
-}
-
-.kpi-card h3 {
-    margin: 0;
-
-    color: var(--text-muted);
-
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.kpi-card .kpi-value {
-    margin-top: 8px;
-
-    color: var(--primary-hover);
-
-    font-size: 28px;
-    font-weight: 700;
-}
-
 /* ==========================================================
    Button Row
    ========================================================== */
