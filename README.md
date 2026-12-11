@@ -2,7 +2,7 @@
 
 The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Families, and One Man MSPs.
 
-**Current Version:**  v1.1.20
+**Current Version:**  v1.1.21
 
 **Revision Date:** 2026.12.11
 
@@ -13,6 +13,17 @@ The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Fa
 GoobyDesk is a Python3, Flask-based web application with simple YAML configuration! Mobile-friendly landing page with lightweight ticket submission. It has support for multiple technicians. It can send and receive email replies and it can send notifications to Slack, Discord, and Microsoft Teams! Accepts incoming webhooks from Tailscale and Uptime-Kuma!
 
 > Lightweight, Readable, Ops-Friendly
+
+## Tailscale Webhook Authentication
+
+Set `TAILSCALE_WEBHOOK_KEY` in `.env` to the webhook secret shown by the Tailscale
+admin console when the webhook endpoint is created. Configure the Tailscale endpoint
+with `https://<GoobyDesk-host>/api/tailscale`.
+
+GoobyDesk verifies Tailscale's `Tailscale-Webhook-Signature` header with HMAC-SHA256.
+Requests with a missing or invalid signature receive HTTP `401` and do not create a
+ticket. Keep the webhook secret private and rotate it in Tailscale and `.env` if it
+is exposed.
 
 ## Screenshots
 
