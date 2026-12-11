@@ -3,6 +3,8 @@ import io
 import os
 import tempfile
 import unittest
+import hashlib
+import hmac
 from unittest.mock import patch
 
 import blueprints.api_module as api_module
@@ -220,6 +222,17 @@ class FormActionConsistencyTests(BlueprintRouteTests):
 class ApiBlueprintTests(BlueprintRouteTests):
     """Validate the public API ingress endpoints."""
 
+    def _tailscale_signature(self, raw_body, secret):
+        """Build a Tailscale-style HMAC signature for a test request."""
+        timestamp = "1700000000"
+        string_to_sign = timestamp.encode("utf-8") + b"." + raw_body
+        signature = hmac.new(
+            secret.encode("utf-8"),
+            string_to_sign,
+            hashlib.sha256,
+        ).hexdigest()
+        return f"t={timestamp},v1={signature}"
+
     def test_status_route(self):
         """The status endpoint should report the app as active."""
         ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
@@ -230,6 +243,170 @@ class ApiBlueprintTests(BlueprintRouteTests):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()["is_GoobyDesk"])
+
+    def test_tailscale_webhook_valid_signature_creates_ticket(self):
+        """A valid Tailscale signature should preserve successful ingestion."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        secret = "test-tailscale-webhook-secret"
+        raw_body = json.dumps([{
+            "timestamp": "2026-12-11T20:00:00Z",
+            "version": 1,
+            "type": "test",
+            "tailnet": "example.ts.net",
+            "message": "Webhook test",
+            "data": None,
+        }]).encode("utf-8")
+        signature = self._tailscale_signature(raw_body, secret)
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(os.environ, {"TAILSCALE_WEBHOOK_KEY": secret}), patch(
+            "blueprints.api_module.local_webhook_handler.notify_ticket_event",
+            return_value=[],
+        ):
+            response = self.client.post(
+                "/api/tailscale",
+                data=raw_body,
+                content_type="application/json",
+                headers={"Tailscale-Webhook-Signature": signature},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "success")
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        self.assertEqual(len(tickets), 1)
+        self.assertEqual(tickets[0]["requestor_name"], "Tailscale")
+
+    def test_tailscale_webhook_missing_signature_creates_no_ticket(self):
+        """A Tailscale request without a signature should be rejected."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(
+            os.environ,
+            {"TAILSCALE_WEBHOOK_KEY": "test-tailscale-webhook-secret"},
+        ), self.assertLogs("blueprints.api_module", level="WARNING") as captured_logs:
+            response = self.client.post(
+                "/api/tailscale",
+                json=[{"type": "test"}],
+            )
+
+        self.assertEqual(response.status_code, 401)
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        self.assertEqual(tickets, [])
+        log_output = "\n".join(captured_logs.output)
+        self.assertNotIn("test-tailscale-webhook-secret", log_output)
+
+    def test_tailscale_webhook_invalid_signature_creates_no_ticket(self):
+        """A Tailscale request with an invalid signature should be rejected."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        raw_body = json.dumps([{"type": "test"}]).encode("utf-8")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(
+            os.environ,
+            {"TAILSCALE_WEBHOOK_KEY": "test-tailscale-webhook-secret"},
+        ), self.assertLogs("blueprints.api_module", level="WARNING") as captured_logs:
+            response = self.client.post(
+                "/api/tailscale",
+                data=raw_body,
+                content_type="application/json",
+                headers={"Tailscale-Webhook-Signature": "t=1700000000,v1=invalid"},
+            )
+
+        self.assertEqual(response.status_code, 401)
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        self.assertEqual(tickets, [])
+        log_output = "\n".join(captured_logs.output)
+        self.assertNotIn("test-tailscale-webhook-secret", log_output)
+
+    def test_tailscale_webhook_unset_secret_creates_no_ticket(self):
+        """An unset Tailscale webhook secret should fail closed."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        raw_body = json.dumps([{"type": "test"}]).encode("utf-8")
+        signature = self._tailscale_signature(raw_body, "")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(os.environ, {"TAILSCALE_WEBHOOK_KEY": ""}):
+            response = self.client.post(
+                "/api/tailscale",
+                data=raw_body,
+                content_type="application/json",
+                headers={"Tailscale-Webhook-Signature": signature},
+            )
+
+        self.assertEqual(response.status_code, 401)
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        self.assertEqual(tickets, [])
+
+    def test_tailscale_webhook_valid_signature_malformed_payload_creates_no_ticket(self):
+        """A valid signature with malformed JSON should return a client error."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        secret = "test-tailscale-webhook-secret"
+        raw_body = b"{not-json"
+        signature = self._tailscale_signature(raw_body, secret)
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(os.environ, {"TAILSCALE_WEBHOOK_KEY": secret}):
+            response = self.client.post(
+                "/api/tailscale",
+                data=raw_body,
+                content_type="application/json",
+                headers={"Tailscale-Webhook-Signature": signature},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        self.assertEqual(tickets, [])
+
+    def test_tailscale_webhook_valid_signature_empty_payload_creates_no_ticket(self):
+        """A valid signature with an empty payload should return a client error."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        secret = "test-tailscale-webhook-secret"
+        raw_body = b""
+        signature = self._tailscale_signature(raw_body, secret)
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(os.environ, {"TAILSCALE_WEBHOOK_KEY": secret}):
+            response = self.client.post(
+                "/api/tailscale",
+                data=raw_body,
+                content_type="application/json",
+                headers={"Tailscale-Webhook-Signature": signature},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        self.assertEqual(tickets, [])
 
     def test_uptime_kuma_webhook_creates_ticket(self):
         """A tracked Uptime Kuma alert should create an incident ticket."""

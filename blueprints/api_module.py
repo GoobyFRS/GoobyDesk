@@ -2,6 +2,7 @@
 import json
 import logging
 import hashlib
+import hmac
 import uuid
 import os
 
@@ -36,6 +37,39 @@ def _get_ticket_store():
     cfg = _get_config()
     return TicketStore(cfg["core"]["tickets_file"])
 
+def _tailscale_signature_is_valid(raw_body: bytes, header_value: str | None) -> bool:
+    """Verify a Tailscale webhook HMAC-SHA256 signature.
+
+    Args:
+        raw_body: Exact decoded request body bytes.
+        header_value: Value of the Tailscale-Webhook-Signature header.
+
+    Returns:
+        True when the signature is present and valid; otherwise False.
+    """
+    webhook_secret = os.getenv("TAILSCALE_WEBHOOK_KEY")
+    if not webhook_secret or not header_value:
+        return False
+
+    header_values = {}
+    for component in header_value.split(","):
+        key, separator, value = component.strip().partition("=")
+        if separator:
+            header_values[key] = value
+
+    timestamp = header_values.get("t")
+    provided_signature = header_values.get("v1")
+    if not timestamp or not provided_signature:
+        return False
+
+    string_to_sign = timestamp.encode("utf-8") + b"." + raw_body
+    expected_signature = hmac.new(
+        webhook_secret.encode("utf-8"),
+        string_to_sign,
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(provided_signature, expected_signature)
+
 # Status Endpoint at /api/status
 @api_module_bp.route("/status", methods=["GET"])
 def api_status():
@@ -51,7 +85,13 @@ def api_status():
 def tailscale_webhook():
     """Ingest Tailscale webhook and create a support ticket."""
     try:
-        payload = request.json
+        raw_body = request.get_data(cache=True)
+        signature_header = request.headers.get("Tailscale-Webhook-Signature")
+        if not _tailscale_signature_is_valid(raw_body, signature_header):
+            logger.warning("API INGEST - Tailscale webhook rejected: missing or invalid signature.")
+            return jsonify({"error": "Unauthorized"}), 401
+
+        payload = request.get_json(silent=True)
         if not payload:
             logger.warning("API INGEST - Tailscale webhook sent an empty payload.")
             return jsonify({"error": "Empty payload"}), 400
