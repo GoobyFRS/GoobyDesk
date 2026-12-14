@@ -186,3 +186,49 @@ same locked store mutation as insertion.
 - Direct 403 role-denial and session-only route tests should be added.
 
 **Verdict: FAIL** — Two high-confidence Phase 3 security findings remain.
+
+# Security Review: Issue #134 API Keys, Phase 4
+
+Review scope: final API-key documentation, setup/configuration, README metadata,
+and full-suite readiness.
+
+## Findings
+
+| # | Severity | File | Lines | Vulnerability | Confidence |
+|---|----------|------|-------|---------------|------------|
+| 1 | 🔴 HIGH | `blueprints/api_keys_module.py` | 111-113, 352-381 | Session roles and account status can remain stale in management routes | 9/10 |
+| 2 | 🟠 HIGH | `helper_scripts/first_time_setup.sh` | 121-122 | Mutable setup source is not pinned to a verified commit | 9/10 |
+| 3 | 🟡 MEDIUM | `README.md` | 5-7 | README patch version must advance for the implementation commit/PR | 10/10 |
+
+## Details
+
+### 1. Session authorization remains stale
+
+API-key management routes can use cached session roles and do not recheck live
+account or role state before privileged create/rotate/revoke actions.
+
+**Recommendation:** Resolve and validate live employee/HR account status and
+live roles before management mutations.
+
+### 2. Mutable setup source
+
+The first-time setup flow may obtain implementation sources from a mutable
+default branch tip. This finding is outside the API-key code itself but affects
+deployment confidence.
+
+**Recommendation:** Compare against the repository's production setup pattern
+and pin or verify immutable sources where practical.
+
+### 3. README metadata
+
+The implementation requires the README patch version and UTC revision date to
+reflect the implementation commit or PR target.
+
+**Recommendation:** Advance the patch version by exactly `0.0.1` and keep the
+UTC revision date synchronized with the latest push.
+
+## Final validation status
+
+Sanity review found no API-key secret or plaintext token in final documentation,
+configuration examples, or setup seed data. The full suite previously passed:
+177 passed, 15 skipped, 26 subtests passed.

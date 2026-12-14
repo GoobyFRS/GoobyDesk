@@ -1,0 +1,68 @@
+# User API Keys
+
+GoobyDesk API keys provide non-interactive access that represents the user who
+created the key. API keys use the same live role and account-status rules as
+session authentication.
+
+## Create and Manage Keys
+
+Sign in to GoobyDesk, open **API Keys**, and create a key. Names must be unique
+among that user's active keys. Available expiry periods are 30, 90, or 365 days.
+The default expiry is 90 days.
+
+The plaintext key is shown once after creation or rotation. GoobyDesk stores only
+a SHA-256 hash of the full key; lost secrets cannot be recovered. Create or rotate
+a key instead.
+
+## Authenticate
+
+Send the key as an HTTP bearer credential:
+
+```text
+Authorization: Bearer gdk_<key-id>_<secret>
+```
+
+Use HTTPS when sending API keys. Verify authentication with:
+
+```text
+GET /api/v1/me
+```
+
+A successful response includes the employee UUID, username, live roles, key ID,
+and key expiry.
+
+## Authorization
+
+API keys resolve the employee UUID recorded when the key is created. On every
+request, GoobyDesk reloads the employee auth record and HR access status:
+
+- Account lock or disabled status in either the auth record or HR access block
+  invalidates the key.
+- Live roles come from the auth record. The HR access role is used only if the
+  auth record has no roles.
+- Existing admin and manager role behavior is preserved.
+
+Keys inherit the owner's complete live role set. Role narrowing is reserved for
+a later implementation.
+
+API-key requests cannot create, rotate, or revoke keys. Those actions require an
+authenticated browser session and CSRF validation.
+
+## Lifecycle
+
+- **Create:** up to 10 active keys per user.
+- **Rotate:** creates a replacement key with a 90-day expiry and revokes the old
+  key.
+- **Revoke:** the owner or an administrator may revoke a key.
+- **Expire:** keys stop working at their configured expiry time.
+- **Delete employee:** the employee auth and HR records are removed, so the key
+  becomes inert.
+
+## Logging and Storage
+
+API-key records are stored in `prod_data/api_keys.json`, while secret material is
+stored only as a SHA-256 hash. Records are included in normal GoobyDesk backups
+but never contain a recoverable plaintext key.
+
+API-key audit logs include pseudonymized actor and target identifiers, public key
+IDs, timestamps, and result codes. Plaintext keys and key hashes are never logged.
