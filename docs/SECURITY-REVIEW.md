@@ -144,3 +144,45 @@ denial, and assert that logged authentication failures omit plaintext secrets.
 - Stored secret comparison uses `hmac.compare_digest`.
 - Public authentication failures use a uniform 401 response.
 - API responses set `Cache-Control: no-store`.
+
+# Security Review: Issue #134 API Keys, Phase 3
+
+Review scope: session-managed create/list/rotate/revoke routes and API-key UI.
+
+## Findings
+
+| # | Severity | File | Lines | Vulnerability | Confidence |
+|---|----------|------|-------|---------------|------------|
+| 1 | 🔴 HIGH | `blueprints/api_keys_module.py` | 64-72, 352-381 | Session roles and account status are stale because management routes trust cached session fields | 9/10 |
+| 2 | 🟠 MEDIUM | `blueprints/api_keys_module.py`; `storage/api_key_store.py` | 172-199; 51-62 | Concurrent creates can bypass active-key and duplicate-name limits | 9/10 |
+
+## Details
+
+### 1. Session authorization is stale
+
+Management routes resolve the employee and use session roles for privileged
+actions without rechecking live account lock/disable status or live employee
+roles. A demoted user or disabled account with an existing session can retain
+management access, including admin revoke privileges.
+
+**Recommendation:** Resolve and recheck live employee and HR account status plus
+live roles for every management route before rendering or mutating API-key data.
+
+### 2. Creation limits are not enforced atomically
+
+Active-count and duplicate-name checks occur before insertion, while
+`ApiKeyStore.add()` locks only key-ID uniqueness. Concurrent requests can pass
+the route checks and exceed active-key or duplicate-name limits.
+
+**Recommendation:** Move active-count and duplicate-name constraints into the
+same locked store mutation as insertion.
+
+## Other sanity findings
+
+- Expired keys may render as active and expose Rotate/Revoke actions.
+- Admin UI may expose Rotate for keys owned by other users.
+- Bearer-rejection tests should authenticate a session and assert the bearer
+  header is rejected and storage remains unchanged.
+- Direct 403 role-denial and session-only route tests should be added.
+
+**Verdict: FAIL** — Two high-confidence Phase 3 security findings remain.

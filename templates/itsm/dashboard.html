@@ -26,7 +26,8 @@
         <nav class="queue-links">
             <a href="{{ url_for('itsm.queue_support') }}">Support Queue</a> |
             <a href="{{ url_for('itsm.queue_escalation') }}">Escalation Queue</a> |
-            <a href="{{ url_for('itsm.queue_billing') }}">Billing Queue</a>
+            <a href="{{ url_for('itsm.queue_billing') }}">Billing Queue</a> |
+            <a href="{{ url_for('api_keys_module.api_key_dashboard') }}">API Keys</a>
         </nav>
         <ul class="ticket-list">
             {% for ticket in tickets %}
