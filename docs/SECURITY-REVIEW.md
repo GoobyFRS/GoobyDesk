@@ -57,3 +57,33 @@ authorized identity for completion and rollback.
 The detail template does not yet expose Phase 3 workflow action forms. This is a
 UI integration gap rather than a vulnerability because backend POST actions
 still require CSRF validation and service-layer authorization.
+
+# Security Review: Issue #134 API Keys, Phase 1
+
+Review scope: API-key storage and cryptographic key primitives for Issue #134.
+No exploit was attempted against production data.
+
+## Findings
+
+| # | Severity | File | Lines | Vulnerability | Confidence |
+|---|----------|------|-------|---------------|------------|
+| 1 | 🟡 MEDIUM | `storage/api_key_store.py`; `storage/json_store.py` | 41-43, 62-70, 80-104, 115-128; 29-33 | Lifecycle mutations can race across separate store instances because each instance owns an independent lock | 9/10 |
+
+## Details
+
+### 1. Instance-local locks do not synchronize shared API-key writes
+
+`ApiKeyStore` creates a `JsonStore`, and each `JsonStore` initializes an
+instance-local `threading.RLock`. Flask requests create separate store
+instances, so revoke, rotate, create, and `last_used_at` mutations may read a
+shared JSON file under different locks and overwrite one another. A stale
+mutation could undo a revocation or erase a replacement key.
+
+**Recommendation:** Use a process-wide lock shared by all API-key store
+instances, or serialize lifecycle mutations with a file/process lock.
+
+## Non-findings
+
+- Key generation uses the standard library CSPRNG.
+- API-key storage is SHA-256-hashed and does not persist plaintext secrets.
+- The one-time plaintext token is not logged by the reviewed primitives.
