@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Tests for authenticated, read-only GoobyDesk API v1 endpoints."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import app
+from local_handlers.api_key_auth import generate_api_key
+from storage.api_key_store import ApiKeyStore
+
+
+class ApiV1ReadTests(unittest.TestCase):
+    """Exercise read-only ticket and change endpoints."""
+
+    def setUp(self) -> None:
+        self.temp_directory = tempfile.TemporaryDirectory()
+        self.data_directory = Path(self.temp_directory.name)
+        self.employee_file = self.data_directory / "employee_auth.json"
+        self.hr_file = self.data_directory / "hr_file.json"
+        self.api_key_file = self.data_directory / "api_keys.json"
+        self.ticket_file = self.data_directory / "tickets.json"
+        self.change_file = self.data_directory / "changes.json"
+
+        self._write_json(
+            self.employee_file,
+            [{
+                "uuid": "employee-uuid-1",
+                "tech_username": "alice",
+                "roles": ["itsm_technician"],
+                "account_locked": False,
+                "login_enabled": True,
+            }],
+        )
+        self._write_json(
+            self.hr_file,
+            [{
+                "uuid": "employee-uuid-1",
+                "access": {
+                    "role": "itsm_technician",
+                    "account_locked": False,
+                    "login_enabled": True,
+                },
+            }],
+        )
+        self._write_json(self.api_key_file, [])
+        self._write_json(
+            self.ticket_file,
+            [
+                {
+                    "ticket_number": "TKT-2026-0001",
+                    "ticket_subject": "First ticket",
+                    "ticket_status": "Open",
+                },
+                {
+                    "ticket_number": "TKT-2026-0002",
+                    "ticket_subject": "Second ticket",
+                    "ticket_status": "Closed",
+                },
+            ],
+        )
+        self._write_json(
+            self.change_file,
+            [
+                {
+                    "change_number": "CHG-2026-0001",
+                    "change_short_description": "First change",
+                    "change_status": "pending",
+                },
+                {
+                    "change_number": "CHG-2026-0002",
+                    "change_short_description": "Second change",
+                    "change_status": "approved",
+                },
+            ],
+        )
+
+        self.original_testing = app.config.get("TESTING")
+        self.original_secret_key = app.secret_key
+        self.original_loaded_config = app.config.get("LOADED_CONFIG")
+        app.config["TESTING"] = True
+        app.secret_key = "test-api-v1-secret"
+        app.config["LOADED_CONFIG"] = {
+            "core": {
+                "employee_auth_file": str(self.employee_file),
+                "hr_file": str(self.hr_file),
+                "api_keys_file": str(self.api_key_file),
+                "tickets_file": str(self.ticket_file),
+                "changes_file": str(self.change_file),
+            }
+        }
+        self.client = app.test_client()
+        self.api_key = self._create_api_key()
+        self.auth_headers = {"Authorization": f"Bearer {self.api_key}"}
+
+    def tearDown(self) -> None:
+        app.config["TESTING"] = self.original_testing
+        app.secret_key = self.original_secret_key
+        app.config["LOADED_CONFIG"] = self.original_loaded_config
+        self.temp_directory.cleanup()
+
+    @staticmethod
+    def _write_json(path: Path, payload: object) -> None:
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    def _create_api_key(self, roles: list[str] | None = None) -> str:
+        if roles is not None:
+            employees = json.loads(
+                self.employee_file.read_text(encoding="utf-8"),
+            )
+            employees[0]["roles"] = roles
+            self._write_json(self.employee_file, employees)
+
+        plaintext, key_id, key_hash = generate_api_key()
+        key_store = ApiKeyStore(self.api_key_file)
+        key_store.add({
+            "key_id": key_id,
+            "key_hash": key_hash,
+            "employee_uuid": "employee-uuid-1",
+            "expires_at": "2099-12-31T23:59:59Z",
+            "revoked_at": None,
+            "last_used_at": None,
+        })
+        return plaintext
+
+    def test_lists_tickets_with_status_filter_and_limit(self) -> None:
+        response = self.client.get(
+            "/api/v1/tickets?status=OPEN&limit=1",
+            headers=self.auth_headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(response.get_json(), {
+            "tickets": [{
+                "ticket_number": "TKT-2026-0001",
+                "ticket_subject": "First ticket",
+                "ticket_status": "Open",
+                "ticket_notes": [],
+                "ticket_worknotes": [],
+                "ticket_resolution_notes": [],
+                "ticket_queue": "support",
+                "assigned_to": None,
+                "ticket_acknowledged_timestamp": None,
+            }],
+            "count": 1,
+            "total": 1,
+            "limit": 1,
+        })
+
+    def test_lists_and_gets_changes(self) -> None:
+        listing = self.client.get(
+            "/api/v1/changes?status=APPROVED",
+            headers=self.auth_headers,
+        )
+        detail = self.client.get(
+            "/api/v1/changes/CHG-2026-0002",
+            headers=self.auth_headers,
+        )
+
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.get_json()["count"], 1)
+        self.assertEqual(
+            listing.get_json()["changes"][0]["change_number"],
+            "CHG-2026-0002",
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(
+            detail.get_json()["change"]["change_status"],
+            "approved",
+        )
+
+    def test_gets_ticket_and_handles_unknown_number(self) -> None:
+        found = self.client.get(
+            "/api/v1/tickets/TKT-2026-0001",
+            headers=self.auth_headers,
+        )
+        missing = self.client.get(
+            "/api/v1/tickets/TKT-2026-9999",
+            headers=self.auth_headers,
+        )
+
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(
+            found.get_json()["ticket"]["ticket_subject"],
+            "First ticket",
+        )
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.get_json(), {"error": "Ticket not found"})
+
+    def test_invalid_limits_and_status_filters_are_rejected(self) -> None:
+        for query in ("limit=abc", "limit=0", "limit=101", "status=%20"):
+            with self.subTest(query=query):
+                response = self.client.get(
+                    f"/api/v1/tickets?{query}",
+                    headers=self.auth_headers,
+                )
+                self.assertEqual(response.status_code, 400)
+
+    def test_authentication_and_role_requirements_are_enforced(self) -> None:
+        missing_key = self.client.get("/api/v1/tickets")
+        self.assertEqual(missing_key.status_code, 401)
+        self.assertEqual(
+            missing_key.get_json(),
+            {"error": "Unauthorized"},
+        )
+
+        insufficient_role_key = self._create_api_key(
+            roles=["hr_technician"],
+        )
+        forbidden = self.client.get(
+            "/api/v1/changes",
+            headers={"Authorization": f"Bearer {insufficient_role_key}"},
+        )
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertEqual(forbidden.get_json(), {"error": "Forbidden"})
+
+    def test_read_requests_do_not_modify_ticket_or_change_files(self) -> None:
+        original_tickets = self.ticket_file.read_bytes()
+        original_changes = self.change_file.read_bytes()
+
+        for endpoint in (
+            "/api/v1/tickets",
+            "/api/v1/tickets/TKT-2026-0001",
+            "/api/v1/changes",
+            "/api/v1/changes/CHG-2026-0001",
+        ):
+            response = self.client.get(endpoint, headers=self.auth_headers)
+            self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(self.ticket_file.read_bytes(), original_tickets)
+        self.assertEqual(self.change_file.read_bytes(), original_changes)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,6 +31,26 @@ GET /api/v1/me
 A successful response includes the employee UUID, username, live roles, key ID,
 and key expiry.
 
+## Read-Only API v1
+
+API keys with the ITSM technician role can read tickets and change requests.
+Managers and administrators retain the existing elevated-role access behavior.
+All endpoints are GET-only and return `Cache-Control: no-store`.
+
+```text
+GET /api/v1/tickets?status=Open&limit=50
+GET /api/v1/tickets/TKT-2026-0001
+GET /api/v1/changes?status=pending&limit=50
+GET /api/v1/changes/CHG-2026-0001
+```
+
+List endpoints default to 50 records and accept limits from 1 to 100. Status
+matching is case-insensitive. List responses contain the record list, returned
+`count`, filtered `total`, and applied `limit`. Detail responses contain one
+`ticket` or `change` object. Invalid filters or limits return HTTP 400, an
+unknown record returns HTTP 404, missing or invalid credentials return HTTP
+401, and an authenticated key without the required role returns HTTP 403.
+
 ## Authorization
 
 API keys resolve the employee UUID recorded when the key is created. On every
