@@ -102,3 +102,45 @@ inside `rotate()` before issuing or appending a replacement key.
 - Key generation uses the standard library CSPRNG.
 - API-key storage is SHA-256-hashed and does not persist plaintext secrets.
 - The one-time plaintext token is not logged by the reviewed primitives.
+
+# Security Review: Issue #134 API Keys, Phase 2
+
+Review scope: live role resolution, bearer authentication, `/api/v1/me`, and
+focused API-key tests.
+
+## Findings
+
+| # | Severity | File | Lines | Vulnerability | Confidence |
+|---|----------|------|-------|---------------|------------|
+| 1 | ⚪ LOW | `local_handlers/api_key_auth.py` | 121-137, 215 | Employment termination status is not checked; only lock and login-enabled flags invalidate keys | 7/10 |
+| 2 | ⚪ LOW | `tests/test_api_keys.py` | 134-231 | Missing direct tests for session-only access and role-denial behavior | 7/10 |
+
+## Details
+
+### 1. Termination status is outside the current account-status check
+
+The authentication boundary rejects locked or disabled auth/HR records, but it
+does not inspect an employee's separate employment status. The issue's existing
+implementation comments treat lock and disable flags as the account-status
+boundary.
+
+**Recommendation:** Add termination status to the account-status check if
+termination should immediately invalidate API keys, or document that lock and
+disable flags are the authoritative API-key status fields.
+
+### 2. API authorization tests should cover denial paths directly
+
+The focused suite covers valid keys, uniform authentication failures,
+expiration, revocation, lock/disable status, and live roles. It does not yet
+directly cover an API route rejecting a session-only request or a valid key
+being denied for insufficient role.
+
+**Recommendation:** Add direct route tests for session-only access and 403 role
+denial, and assert that logged authentication failures omit plaintext secrets.
+
+## Non-findings
+
+- Bearer parsing is strict and bearer secret values are SHA-256-hashed.
+- Stored secret comparison uses `hmac.compare_digest`.
+- Public authentication failures use a uniform 401 response.
+- API responses set `Cache-Control: no-store`.
