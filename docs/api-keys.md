@@ -58,6 +58,10 @@ request, GoobyDesk reloads the employee auth record and HR access status:
 
 - Account lock or disabled status in either the auth record or HR access block
   invalidates the key.
+- HR employment status `terminated` invalidates the key immediately. A
+  termination date on or before the current UTC date also invalidates it;
+  future or missing dates do not. Returning employment status to `active`
+  restores authentication.
 - Live roles come from the auth record. The HR access role is used only if the
   auth record has no roles.
 - Existing admin and manager role behavior is preserved.

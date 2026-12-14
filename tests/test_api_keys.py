@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 
 from app import app
 from local_handlers.api_key_auth import generate_api_key
@@ -222,6 +223,56 @@ class ApiKeyTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(hr_disabled_response.status_code, 401)
+
+    def test_terminated_employees_cannot_use_api_keys_after_rehire(self) -> None:
+        plaintext, _record = self._create_key()
+        hr_records = self._read_json(self.hr_file)
+        hr_records[0]["employment"] = {
+            "status": "terminated",
+            "termination_date": None,
+        }
+        self._write_json(self.hr_file, hr_records)
+
+        terminated_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {plaintext}"},
+        )
+        self.assertEqual(terminated_response.status_code, 401)
+
+        hr_records[0]["employment"] = {
+            "status": "active",
+            "termination_date": None,
+        }
+        self._write_json(self.hr_file, hr_records)
+        rehire_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {plaintext}"},
+        )
+        self.assertEqual(rehire_response.status_code, 200)
+
+    def test_api_keys_respect_effective_employment_termination_date(self) -> None:
+        plaintext, _record = self._create_key()
+        hr_records = self._read_json(self.hr_file)
+        hr_records[0]["employment"] = {
+            "status": "active",
+            "termination_date": "2099-12-31",
+        }
+        self._write_json(self.hr_file, hr_records)
+
+        future_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {plaintext}"},
+        )
+        self.assertEqual(future_response.status_code, 200)
+
+        today = datetime.now(timezone.utc).date().isoformat()
+        hr_records[0]["employment"]["termination_date"] = today
+        self._write_json(self.hr_file, hr_records)
+        current_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {plaintext}"},
+        )
+        self.assertEqual(current_response.status_code, 401)
 
     def test_role_changes_are_read_live(self) -> None:
         plaintext, _record = self._create_key()

@@ -8,7 +8,7 @@ import logging
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from functools import wraps
 from typing import Callable
 
@@ -130,10 +130,35 @@ def _is_account_locked(
         return False
     access_block = hr_employee.get("access")
     if not isinstance(access_block, dict):
-        return False
+        return _is_employment_terminated(hr_employee)
     if access_block.get("account_locked") is True:
         return True
-    return access_block.get("login_enabled") is False
+    if access_block.get("login_enabled") is False:
+        return True
+    return _is_employment_terminated(hr_employee)
+
+
+def _is_employment_terminated(hr_employee: dict) -> bool:
+    """Return whether HR employment status currently invalidates API keys."""
+    employment = hr_employee.get("employment")
+    if not isinstance(employment, dict):
+        return False
+
+    employment_status = employment.get("status")
+    if (
+        isinstance(employment_status, str)
+        and employment_status.strip().lower() == "terminated"
+    ):
+        return True
+
+    termination_date = employment.get("termination_date")
+    if not isinstance(termination_date, str) or len(termination_date) < 10:
+        return False
+    try:
+        termination_day = date.fromisoformat(termination_date[:10])
+    except ValueError:
+        return False
+    return termination_day <= datetime.now(timezone.utc).date()
 
 
 def _get_hr_employee(hr_store: HrStore | None, employee_uuid: str) -> dict | None:
