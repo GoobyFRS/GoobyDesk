@@ -173,6 +173,7 @@ copy_example() {
 copy_example "$EXAMPLE_DIR/example_dotenv" .env
 copy_example "$EXAMPLE_DIR/template_configuration.yml" prod_data/configuration.yml
 copy_example "$EXAMPLE_DIR/seed_employee.json" prod_data/employee_auth.json
+copy_example "$EXAMPLE_DIR/seed_api_keys.json" prod_data/api_keys.json
 copy_example "$EXAMPLE_DIR/seed_hr_file.json" prod_data/hr_file.json
 copy_example "$EXAMPLE_DIR/seed_tickets.json" prod_data/tickets.json
 copy_example "$EXAMPLE_DIR/seed_changes.json" prod_data/changes.json

@@ -31,6 +31,44 @@ def user_has_role(role: str) -> bool:
     """Check if current session has `role`."""
     return role in get_current_roles()
 
+def resolve_employee_roles(employee: dict) -> list[str]:
+    """Resolve live RBAC roles from an employee auth record.
+
+    Args:
+        employee: Employee authentication record.
+
+    Returns:
+        A list of role names, or an empty list when none are defined.
+    """
+    roles = employee.get("roles")
+    if isinstance(roles, list):
+        return [role for role in roles if isinstance(role, str)]
+
+    fallback_role = employee.get("user_role") or employee.get("role")
+    if isinstance(fallback_role, str):
+        normalized_role = fallback_role.strip().lower()
+        if normalized_role:
+            return [normalized_role]
+    return []
+
+def roles_satisfy(
+    roles: list[str],
+    required_roles: tuple[str, ...],
+    require_all: bool = False,
+) -> bool:
+    """Return whether a set of live roles satisfies route requirements.
+
+    This mirrors the role semantics used by ``role_required`` without
+    modifying session behavior.
+    """
+    if ROLE_ADMIN in roles or ROLE_MANAGER in roles:
+        return True
+    if "*" in required_roles:
+        return True
+    if require_all:
+        return all(required_role in roles for required_role in required_roles)
+    return any(required_role in roles for required_role in required_roles)
+
 def role_required(*required_roles: str, require_all: bool = False, redirect_to_login: bool = True):
     """Decorator factory to require one or more roles.
     Examples:
