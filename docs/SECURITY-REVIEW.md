@@ -68,6 +68,7 @@ No exploit was attempted against production data.
 | # | Severity | File | Lines | Vulnerability | Confidence |
 |---|----------|------|-------|---------------|------------|
 | 1 | 🟡 MEDIUM | `storage/api_key_store.py`; `storage/json_store.py` | 41-43, 62-70, 80-104, 115-128; 29-33 | Lifecycle mutations can race across separate store instances because each instance owns an independent lock | 9/10 |
+| 2 | 🟡 MEDIUM | `storage/api_key_store.py` | 49, 82 | API-key storage does not reject secret fields, and rotation does not re-check revoked state under its lock | 8/10 |
 
 ## Details
 
@@ -81,6 +82,20 @@ mutation could undo a revocation or erase a replacement key.
 
 **Recommendation:** Use a process-wide lock shared by all API-key store
 instances, or serialize lifecycle mutations with a file/process lock.
+
+### 2. Storage and rotation lifecycle boundaries need hardening
+
+`ApiKeyStore.add()` accepts any supplied dictionary, so the invariant that
+metadata-only records are persisted is enforced only by callers. A future
+caller could inadvertently persist plaintext secret fields.
+
+`ApiKeyStore.rotate()` also does not re-check the old key's revoked state
+inside the locked mutation. A revoke that occurs after the route's initial
+check could be overwritten by a stale or concurrent rotation.
+
+**Recommendation:** Add an allowed-record schema or explicit secret-field
+rejector to `ApiKeyStore.add()` and `rotate()`, and re-check active state
+inside `rotate()` before issuing or appending a replacement key.
 
 ## Non-findings
 
