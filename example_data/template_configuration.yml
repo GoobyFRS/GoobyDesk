@@ -5,6 +5,7 @@
 core:
   tickets_file: "./prod_data/tickets.json" # Load as TICKETS_FILE
   employee_auth_file: "./prod_data/employee_auth.json" # Load as EMPLOYEE_FILE
+  api_keys_file: "./prod_data/api_keys.json" # Load as API_KEYS_FILE
   customers_file: "./prod_data/customers.json" # Load as CUSTOMERS_FILE
   changes_file: "./prod_data/changes.json" # Load as CHANGES_FILE
   change_approvals_file: "./prod_data/changes_approvals.json"

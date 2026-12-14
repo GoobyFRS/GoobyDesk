@@ -24,6 +24,9 @@ from blueprints.crm_module import crm_module_bp
 from blueprints.serviceid_module import serviceid_module_bp
 from blueprints.appid_module import appid_module_bp
 from blueprints.media_request_module import media_request_module_bp
+from blueprints.api_keys_module import api_keys_module_bp
+from blueprints.api_v1_module import api_v1_module_bp
+from local_handlers.api_key_auth import api_key_required, get_api_principal
 from storage.employee_store import EmployeeStore
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
@@ -139,6 +142,8 @@ app.register_blueprint(crm_module_bp)
 app.register_blueprint(serviceid_module_bp)
 app.register_blueprint(appid_module_bp)
 app.register_blueprint(media_request_module_bp)
+app.register_blueprint(api_keys_module_bp)
+app.register_blueprint(api_v1_module_bp)
 
 # Security Headers for all responses.
 @app.after_request
@@ -410,6 +415,21 @@ def debug_routes():
         for rule in app.url_map.iter_rules()
     )
     return "<pre>" + "\n".join(routes) + "</pre>"
+
+@app.route("/api/v1/me", methods=["GET"])
+@api_key_required("*")
+def api_v1_me():
+    """Return the live identity and roles represented by an API key."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({
+        "username": principal.username,
+        "employee_uuid": principal.employee_uuid,
+        "roles": list(principal.roles),
+        "key_id": principal.key_id,
+        "expires_at": principal.expires_at,
+    }), 200
 
 # ABOVE THIS LINE SHOULD ONLY BE TECHNICIAN/TICKETING PAGES ONLY!
 

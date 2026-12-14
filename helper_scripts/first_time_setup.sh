@@ -16,6 +16,14 @@ TARGET_DIR=${TARGET_DIR:-/var/www/GoobyDesk}
 RUNTIME_USER=goober
 RUNTIME_GROUP=goober
 LOGFILE=/var/log/goobydesk.log
+# Update this default only to a reviewed full commit SHA reachable from origin/main.
+SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-92f56dd49868fd935cd1bb71edf60b316f525b26}
+REPOSITORY_URL=https://github.com/GoobyFRS/GoobyDesk.git
+
+if [[ ! "$SOURCE_REVISION" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+    echo "ERROR: GOOBYDESK_SOURCE_REVISION must be a full lowercase commit SHA" >&2
+    exit 1
+fi
 
 echo -e "${GREEN}=============================================${NC}"
 echo -e "${GREEN}===== GoobyDesk First-Time Setup Script =====${NC}"
@@ -112,18 +120,51 @@ echo "Ensuring target parent directory exists: /var/www"
 mkdir -p /var/www
 cd /var/www/ || { echo "ERROR: Failed to navigate to /var/www/"; exit 1; }
 
-# Clone repository
-echo "Cloning GoobyDesk repository..."
+# Clone or verify the pinned GoobyDesk repository revision.
+echo "Preparing GoobyDesk source revision: $SOURCE_REVISION"
 umask 022
-if [ -d "$TARGET_DIR" ]; then
-    echo "WARNING: $TARGET_DIR already exists. Skipping clone."
+if [ -e "$TARGET_DIR" ] && [ ! -d "$TARGET_DIR" ]; then
+    echo "ERROR: $TARGET_DIR must be a directory" >&2
+    exit 1
+fi
+FRESH_INSTALL=no
+if [ -d "$TARGET_DIR" ] && [ -d "$TARGET_DIR/.git" ] && [ ! -L "$TARGET_DIR/.git" ]; then
+    echo "Verifying existing GoobyDesk repository..."
 else
-    git clone --depth 1 https://github.com/GoobyFRS/GoobyDesk.git "$TARGET_DIR" || { echo "ERROR: Failed to clone repository"; exit 1; }
+    if [ -L "$TARGET_DIR/.git" ]; then
+        echo "ERROR: $TARGET_DIR/.git must not be a symbolic link" >&2
+        exit 1
+    fi
+    if [ -d "$TARGET_DIR" ]; then
+        echo "ERROR: Existing target directory is not a GoobyDesk Git checkout" >&2
+        exit 1
+    fi
+    mkdir -p "$TARGET_DIR"
+    FRESH_INSTALL=yes
+    /usr/bin/env -i PATH="$PATH" HOME=/root GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+        git -c core.hooksPath=/dev/null init -q "$TARGET_DIR" || {
+            echo "ERROR: Failed to initialize repository" >&2
+            exit 1
+        }
+    /usr/bin/env -i PATH="$PATH" HOME=/root GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+        git -c core.hooksPath=/dev/null -C "$TARGET_DIR" remote add origin "$REPOSITORY_URL" || {
+            echo "ERROR: Failed to add GoobyDesk origin" >&2
+            exit 1
+        }
 fi
 
 cd "$TARGET_DIR" || { echo "ERROR: Failed to navigate to $TARGET_DIR"; exit 1; }
 
-REPOSITORY_ROOT=$(git rev-parse --show-toplevel) || {
+run_git() {
+    /usr/bin/env -i PATH="$PATH" HOME=/root GIT_CONFIG_GLOBAL=/dev/null \
+        GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+        git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+        -c protocol.file.allow=never -C "$TARGET_DIR" "$@"
+}
+
+REPOSITORY_ROOT=$(run_git rev-parse --show-toplevel) || {
     echo "ERROR: $TARGET_DIR is not a Git repository" >&2
     exit 1
 }
@@ -131,6 +172,75 @@ if [ "$(realpath "$REPOSITORY_ROOT")" != "$TARGET_DIR" ]; then
     echo "ERROR: TARGET_DIR must be the repository root" >&2
     exit 1
 fi
+ORIGIN_URL=$(run_git remote get-url origin 2>/dev/null) || {
+    echo "ERROR: GoobyDesk origin is missing" >&2
+    exit 1
+}
+if [ "$ORIGIN_URL" != "$REPOSITORY_URL" ]; then
+    echo "ERROR: Origin must be $REPOSITORY_URL" >&2
+    exit 1
+fi
+TRACKED_CHANGES=$(run_git status --porcelain --untracked-files=no) || {
+    echo "ERROR: Failed to inspect the GoobyDesk checkout" >&2
+    exit 1
+}
+if [ -n "$TRACKED_CHANGES" ]; then
+    echo "ERROR: GoobyDesk checkout has tracked local changes" >&2
+    exit 1
+fi
+if [ "$FRESH_INSTALL" = no ]; then
+    while IFS= read -r status_line; do
+        [ -n "$status_line" ] || continue
+        case "$status_line" in
+            "?? .env"|".env"|"?? prod_data/"*|"?? venv/"*|"?? __pycache__/"*)
+                ;;
+            *)
+                echo "ERROR: Unexpected untracked source file: $status_line" >&2
+                exit 1
+                ;;
+        esac
+    done < <(run_git status --porcelain --untracked-files=all)
+fi
+
+run_git fetch --no-tags --prune origin \
+    "main:refs/remotes/origin/main" || {
+    echo "ERROR: Failed to fetch GoobyDesk main" >&2
+    exit 1
+}
+run_git fetch --no-tags --prune origin \
+    "$SOURCE_REVISION" || {
+    echo "ERROR: Failed to resolve pinned GoobyDesk revision" >&2
+    exit 1
+}
+FETCHED_REVISION=$(run_git rev-parse FETCH_HEAD) || {
+    echo "ERROR: Failed to verify pinned GoobyDesk revision" >&2
+    exit 1
+}
+if [ "$FETCHED_REVISION" != "$SOURCE_REVISION" ]; then
+    echo "ERROR: Pinned GoobyDesk revision resolved unexpectedly" >&2
+    exit 1
+fi
+run_git merge-base --is-ancestor \
+    "$SOURCE_REVISION" refs/remotes/origin/main || {
+    echo "ERROR: Pinned GoobyDesk revision is not on origin/main" >&2
+    exit 1
+}
+if [ "$FRESH_INSTALL" = yes ]; then
+    run_git checkout --detach "$SOURCE_REVISION" || {
+        echo "ERROR: Failed to check out pinned GoobyDesk revision" >&2
+        exit 1
+    }
+fi
+CURRENT_REVISION=$(run_git rev-parse HEAD) || {
+    echo "ERROR: Failed to read checked-out GoobyDesk revision" >&2
+    exit 1
+}
+if [ "$CURRENT_REVISION" != "$SOURCE_REVISION" ]; then
+    echo "ERROR: Checkout does not match pinned GoobyDesk revision" >&2
+    exit 1
+}
+echo "Verified GoobyDesk revision: $CURRENT_REVISION"
+
 if [ -L "$TARGET_DIR/prod_data" ] || [ -L "$TARGET_DIR/.env" ]; then
     echo "ERROR: prod_data and .env must not be symbolic links" >&2
     exit 1
@@ -156,6 +266,10 @@ copy_example() {
         echo "ERROR: Required example file not found: $source_file" >&2
         return 1
     fi
+    if [ -L "$destination_file" ]; then
+        echo "ERROR: Destination must not be a symbolic link: $destination_file" >&2
+        return 1
+    fi
     if [ -e "$destination_file" ] && [ ! -f "$destination_file" ]; then
         echo "ERROR: Destination is not a regular file: $destination_file" >&2
         return 1
@@ -173,6 +287,7 @@ copy_example() {
 copy_example "$EXAMPLE_DIR/example_dotenv" .env
 copy_example "$EXAMPLE_DIR/template_configuration.yml" prod_data/configuration.yml
 copy_example "$EXAMPLE_DIR/seed_employee.json" prod_data/employee_auth.json
+copy_example "$EXAMPLE_DIR/seed_api_keys.json" prod_data/api_keys.json
 copy_example "$EXAMPLE_DIR/seed_hr_file.json" prod_data/hr_file.json
 copy_example "$EXAMPLE_DIR/seed_tickets.json" prod_data/tickets.json
 copy_example "$EXAMPLE_DIR/seed_changes.json" prod_data/changes.json
