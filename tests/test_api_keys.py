@@ -35,6 +35,10 @@ class ApiKeyTests(unittest.TestCase):
             self.temp_directory.name,
             "api_keys.json",
         )
+        self.ticket_file = os.path.join(
+            self.temp_directory.name,
+            "tickets.json",
+        )
         self._write_json(self.employee_file, [
             {
                 "uuid": "employee-uuid-1",
@@ -57,6 +61,7 @@ class ApiKeyTests(unittest.TestCase):
             }
         ])
         self._write_json(self.api_key_file, [])
+        self._write_json(self.ticket_file, [])
 
         self.app = app
         self.app.config["TESTING"] = True
@@ -67,6 +72,7 @@ class ApiKeyTests(unittest.TestCase):
                 "employee_auth_file": self.employee_file,
                 "hr_file": self.hr_file,
                 "api_keys_file": self.api_key_file,
+                "tickets_file": self.ticket_file,
             }
         }
         self.client = self.app.test_client()
@@ -230,6 +236,25 @@ class ApiKeyTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["roles"], ["admin"])
+
+    def test_api_keys_link_is_in_main_navigation_not_queue_navigation(self) -> None:
+        self._set_session()
+        dashboard_response = self.client.get("/itsm/")
+        self.assertEqual(dashboard_response.status_code, 200)
+        dashboard_body = dashboard_response.get_data(as_text=True)
+        self.assertIn("Reports</a> | <a", dashboard_body)
+        self.assertIn("API Keys</a>", dashboard_body)
+
+        queue_response = self.client.get("/itsm/queue/support")
+        self.assertEqual(queue_response.status_code, 200)
+        queue_body = queue_response.get_data(as_text=True)
+        queue_navigation = queue_body.split("<nav class=\"queue-links\">", 1)[1].split(
+            "</nav>",
+            1,
+        )[0]
+        self.assertNotIn("API Keys", queue_navigation)
+        self.assertIn("Reports</a> | <a", queue_body)
+        self.assertIn("API Keys</a>", queue_body)
 
     def test_management_create_requires_session_and_csrf(self) -> None:
         unauthorized = self.client.post(
