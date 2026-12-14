@@ -217,6 +217,28 @@ class ApiV1ReadTests(unittest.TestCase):
         self.assertEqual(forbidden.status_code, 403)
         self.assertEqual(forbidden.get_json(), {"error": "Forbidden"})
 
+    def test_session_only_requests_are_rejected(self) -> None:
+        with self.client.session_transaction() as session:
+            session["technician"] = "alice"
+            session["roles"] = ["itsm_technician"]
+
+        response = self.client.get("/api/v1/tickets")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json(), {"error": "Unauthorized"})
+
+    def test_authentication_logs_do_not_include_plaintext_api_keys(self) -> None:
+        presented_secret = f"{self.api_key.rsplit('_', 1)[0]}_{'B' * 43}"
+
+        with self.assertLogs("goobydesk.api_keys", level="WARNING") as logs:
+            response = self.client.get(
+                "/api/v1/tickets",
+                headers={"Authorization": f"Bearer {presented_secret}"},
+            )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn(presented_secret, "\n".join(logs.output))
+
     def test_read_requests_do_not_modify_ticket_or_change_files(self) -> None:
         original_tickets = self.ticket_file.read_bytes()
         original_changes = self.change_file.read_bytes()
