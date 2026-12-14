@@ -14,12 +14,42 @@ EXPECTED_FILES = {
     "example_dotenv": ".env",
     "template_configuration.yml": "prod_data/configuration.yml",
     "seed_employee.json": "prod_data/employee_auth.json",
+    "seed_api_keys.json": "prod_data/api_keys.json",
     "seed_hr_file.json": "prod_data/hr_file.json",
     "seed_tickets.json": "prod_data/tickets.json",
     "seed_changes.json": "prod_data/changes.json",
     "seed_customers.json": "prod_data/customers.json",
     "seed_serviceid.json": "prod_data/serviceid.json",
 }
+
+class PinnedSetupSourceTests(unittest.TestCase):
+    """Verify the installer source-pinning contract without system access."""
+
+    def test_setup_pins_and_verifies_origin_main_revision(self):
+        script = SETUP_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn(
+            'SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-'
+            '92f56dd49868fd935cd1bb71edf60b316f525b26}',
+            script,
+        )
+        self.assertNotIn("git clone --depth 1", script)
+        self.assertIn(
+            'refs/remotes/origin/main',
+            script,
+        )
+        self.assertIn('merge-base --is-ancestor', script)
+        self.assertIn('checkout --detach "$SOURCE_REVISION"', script)
+        self.assertIn('CURRENT_REVISION" != "$SOURCE_REVISION"', script)
+        self.assertIn('core.fsmonitor=false', script)
+        self.assertIn('Unexpected untracked source file', script)
+        self.assertIn(
+            'Destination must not be a symbolic link',
+            script,
+        )
+        self.assertIn(
+            'GOOBYDESK_SOURCE_REVISION must be a full lowercase commit SHA',
+            script,
+        )
 
 
 @unittest.skipUnless(BASH, "Bash is required")

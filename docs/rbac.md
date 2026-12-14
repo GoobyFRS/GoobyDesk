@@ -48,3 +48,13 @@ Because Admins and Managers bypass explicit role checks, they can access every m
 - Always use the `ROLE_*` constants from `local_handlers/auth_decorators.py` rather than hardcoded role strings, so role names stay consistent.
 - Use `require_all=True` only when a route genuinely needs every listed role; the default is "any of".
 - New sensitive actions (e.g., password resets, account unlocks) should default to `ROLE_ADMIN` rather than a broader role.
+
+## API-Key Requests
+
+API-key requests use the `@api_key_required(...)` decorator from
+`local_handlers/api_key_auth.py`. The decorator resolves the key owner from the
+employee UUID, reloads the owner's live roles and account status on every request,
+and applies the same admin/manager and wildcard semantics as session routes.
+
+API keys never create a Flask session. Management routes for issuing, rotating,
+and revoking keys remain session-authenticated and protected by CSRF.

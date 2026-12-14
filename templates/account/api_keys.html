@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <title>API Keys - GoobyDesk</title>
+</head>
+<body>
+    <main class="container">
+        <div class="logo">
+            <img src="{{ url_for('static', filename='img/logo_white.webp') }}" alt="GoobyDesk Logo">
+        </div>
+        <h2>API Keys</h2>
+        <p class="text-muted">Logged in as {{ loggedInTech }}</p>
+
+        {% if error %}
+        <div class="card">
+            <div class="card-body">
+                <p class="text-danger">{{ error }}</p>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if new_api_key %}
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Save this API key once</h3>
+            </div>
+            <div class="card-body">
+                <p><strong>{{ new_api_key_name }}</strong></p>
+                <input
+                    type="text"
+                    value="{{ new_api_key }}"
+                    readonly
+                    aria-label="One-time API key"
+                >
+                <p class="text-muted">This secret will not be shown again.</p>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Create API Key</h3>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('api_keys_module.create_api_key') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label for="api-key-name">Name</label>
+                    <input
+                        id="api-key-name"
+                        name="name"
+                        type="text"
+                        minlength="3"
+                        maxlength="64"
+                        pattern="[A-Za-z0-9 ._-]{3,64}"
+                        required
+                    >
+                    <label for="api-key-expiry">Expiry</label>
+                    <select id="api-key-expiry" name="expiry_days">
+                        <option value="30">30 days</option>
+                        <option value="90" selected>90 days</option>
+                        <option value="365">365 days</option>
+                    </select>
+                    <button type="submit" class="submit-btn">Create Key</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Existing API Keys</h3>
+            </div>
+            <div class="card-body">
+                {% if api_keys %}
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Key ID</th>
+                            <th>Created</th>
+                            <th>Expires</th>
+                            <th>Last Used</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for api_key in api_keys %}
+                        <tr>
+                            <td>{{ api_key.name }}</td>
+                            <td>{{ api_key.key_id }}</td>
+                            <td>{{ api_key.created_at }}</td>
+                            <td>{{ api_key.expires_at }}</td>
+                            <td>{{ api_key.last_used_at or "Never" }}</td>
+                            <td>{{ "Revoked" if api_key.revoked_at else "Active" }}</td>
+                            <td>
+                                {% if not api_key.revoked_at %}
+                                <form
+                                    method="post"
+                                    action="{{ url_for('api_keys_module.rotate_api_key', key_id=api_key.key_id) }}"
+                                    class="inline-form"
+                                >
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="submit-btn">Rotate</button>
+                                </form>
+                                <form
+                                    method="post"
+                                    action="{{ url_for('api_keys_module.revoke_api_key', key_id=api_key.key_id) }}"
+                                    class="inline-form"
+                                >
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="submit-btn">Revoke</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p class="text-muted">No API keys.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <p class="footer-text">
+            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> |
+            <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> |
+            <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> |
+            <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> |
+            <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> |
+            <a href="{{ url_for('reports_module.reports_home') }}">Reports</a> |
+            <a href="{{ url_for('api_keys_module.api_key_dashboard') }}">API Keys</a>
+        </p>
+    </main>
+</body>
+</html>
