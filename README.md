@@ -8,6 +8,14 @@ The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Fa
 
 [GoobyDesk Repo Wiki](https://github.com/GoobyFRS/GoobyDesk/wiki) & [Production Deployment Guide](https://github.com/GoobyFRS/GoobyDesk/wiki/Production-Deployment-Guide).
 
+## First-Time Setup Source Revision
+
+The first-time setup script installs one reviewed full commit SHA rather than
+the mutable `main` branch tip. To install a different reviewed revision, set
+`GOOBYDESK_SOURCE_REVISION` to a 40- or 64-character lowercase commit SHA before
+running `helper_scripts/first_time_setup.sh`. The revision must be reachable
+from `origin/main`.
+
 ## What is GoobyDesk
 
 GoobyDesk is a Python3, Flask-based web application with simple YAML configuration! Mobile-friendly landing page with lightweight ticket submission. It has support for multiple technicians. It can send and receive email replies and it can send notifications to Slack, Discord, and Microsoft Teams! Accepts incoming webhooks from Tailscale and Uptime-Kuma!
