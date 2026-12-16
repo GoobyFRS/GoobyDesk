@@ -299,11 +299,10 @@ def rotate_api_key(key_id: str):
         return _render_create_error("Could not rotate the API key. Try again.")
 
     API_KEY_LOGGER.info(
-        "API KEY - rotated actor=%s target=%s key_id=%s new_key_id=%s result=ok",
+        "API KEY - rotated actor=%s target=%s key_id=%s result=ok",
         pseudonymize_api_actor(employee_uuid),
         pseudonymize_api_actor(employee_uuid),
         key_id,
-        new_key_id,
     )
     response = make_response(render_template(
         "account/api_keys.html",
