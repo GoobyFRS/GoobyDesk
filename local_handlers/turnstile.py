@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Shared Cloudflare Turnstile configuration and verification helpers."""
 import logging
 import os

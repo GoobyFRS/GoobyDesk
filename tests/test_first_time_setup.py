@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Verify first-time setup copies example files safely."""
 import os
 from pathlib import Path
