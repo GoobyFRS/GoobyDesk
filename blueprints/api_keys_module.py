@@ -124,6 +124,23 @@ def _visible_records(key_store: ApiKeyStore, employee_uuid: str | None) -> list[
     ]
 
 
+def _find_active_owned_key(
+    key_store: ApiKeyStore,
+    key_id: str,
+    employee_uuid: str,
+) -> dict | None:
+    """Return an unexpired key record owned by the employee, if one exists."""
+    return next(
+        (
+            record
+            for record in key_store.load_all()
+            if record.get("key_id") == key_id
+            and record.get("employee_uuid") == employee_uuid
+        ),
+        None,
+    )
+
+
 @api_keys_module_bp.route("/api-keys", methods=["GET"])
 @role_required("*")
 def api_key_dashboard():
@@ -258,15 +275,7 @@ def rotate_api_key(key_id: str):
         abort(403)
 
     key_store = _get_api_key_store()
-    old_record = next(
-        (
-            record
-            for record in key_store.load_all()
-            if record.get("key_id") == key_id
-            and record.get("employee_uuid") == employee_uuid
-        ),
-        None,
-    )
+    old_record = _find_active_owned_key(key_store, key_id, employee_uuid)
     if old_record is None:
         abort(404)
 
@@ -284,6 +293,8 @@ def rotate_api_key(key_id: str):
         }
         if key_store.rotate(key_id, new_record):
             break
+        if _find_active_owned_key(key_store, key_id, employee_uuid) is None:
+            abort(404)
     else:
         return _render_create_error("Could not rotate the API key. Try again.")
 

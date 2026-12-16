@@ -433,6 +433,15 @@ class ApiKeyTests(unittest.TestCase):
             self.key_store.add(record)
         self.assertEqual(self._read_json(self.api_key_file), [])
 
+    def test_store_rejects_already_expired_records(self) -> None:
+        _plaintext, record = self._build_record(
+            name="Stale",
+            expires_at="2020-01-01T00:00:00Z",
+        )
+        with self.assertRaises(ValueError):
+            self.key_store.add(record)
+        self.assertEqual(self._read_json(self.api_key_file), [])
+
     def test_active_key_limit_and_duplicate_names_are_enforced(self) -> None:
         self._create_key(name="First")
         self._set_session()

@@ -62,6 +62,8 @@ class ApiKeyStore:
             ValueError: The record has unrecognized, missing, or malformed fields.
         """
         validated = _validate_record(record)
+        if not self._is_unexpired(validated, _utc_now()):
+            raise ValueError("API-key record must not already be expired.")
         with self.store.lock():
             records = self._read_records()
             if any(item.get("key_id") == validated["key_id"] for item in records):
@@ -91,6 +93,8 @@ class ApiKeyStore:
         """
         validated = _validate_record(new_record)
         current_time = _utc_now()
+        if not self._is_unexpired(validated, current_time):
+            raise ValueError("Replacement API-key record must not already be expired.")
         with self.store.lock():
             records = self._read_records()
             old_record = next(
