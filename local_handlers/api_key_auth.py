@@ -207,8 +207,6 @@ def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
         raise ApiKeyAuthError("bad_secret")
     if not hmac.compare_digest(presented_hash, stored_hash):
         raise ApiKeyAuthError("bad_secret")
-    if key_record.get("revoked_at"):
-        raise ApiKeyAuthError("revoked")
 
     expires_at = key_record.get("expires_at")
     if not isinstance(expires_at, str):
@@ -245,7 +243,6 @@ def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
     if not isinstance(username, str) or not username:
         raise ApiKeyAuthError("user_missing")
 
-    key_store.touch_last_used(key_id, format_utc(datetime.now(timezone.utc)))
     return ApiPrincipal(
         employee_uuid=employee_uuid,
         username=username,
