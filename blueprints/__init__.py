@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from .api_module import api_module_bp
 from .reports_module import reports_module_bp
 from .changes_module import changes_module_bp

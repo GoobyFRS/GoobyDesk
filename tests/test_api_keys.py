@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -97,30 +98,29 @@ class ApiKeyTests(unittest.TestCase):
             session["technician"] = username
             session["roles"] = roles
 
-    def _create_key(
+    def _build_record(
         self,
         name: str = "Test key",
-        expires_at: str | None = None,
-        revoked: bool = False,
+        expires_at: str = "2099-12-31T23:59:59Z",
     ) -> tuple[str, dict]:
         plaintext, key_id, key_hash = generate_api_key()
-        if expires_at is None:
-            expires_at = "2099-12-31T23:59:59Z"
         record = {
             "key_id": key_id,
             "key_hash": key_hash,
             "employee_uuid": "employee-uuid-1",
             "name": name,
-            "allowed_roles": None,
             "created_at": "2026-12-12T12:00:00Z",
             "created_by_uuid": "employee-uuid-1",
             "expires_at": expires_at,
-            "last_used_at": None,
-            "revoked_at": "2026-12-12T12:30:00Z" if revoked else None,
-            "revoked_by_uuid": "employee-uuid-1" if revoked else None,
-            "rotated_from": None,
-            "rotated_to": None,
         }
+        return plaintext, record
+
+    def _create_key(
+        self,
+        name: str = "Test key",
+        expires_at: str = "2099-12-31T23:59:59Z",
+    ) -> tuple[str, dict]:
+        plaintext, record = self._build_record(name, expires_at)
         self.key_store.add(record)
         return plaintext, record
 
@@ -180,26 +180,27 @@ class ApiKeyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json(), {"error": "Unauthorized"})
 
-    def test_expired_and_revoked_keys_are_rejected(self) -> None:
-        expired_plaintext, _record = self._create_key(
+    def test_expired_and_legacy_revoked_keys_are_rejected(self) -> None:
+        expired_plaintext, expired_record = self._build_record(
             name="Expired",
             expires_at="2020-01-01T00:00:00Z",
         )
+        self._write_json(self.api_key_file, [expired_record])
         expired_response = self.client.get(
             "/api/v1/me",
             headers={"Authorization": f"Bearer {expired_plaintext}"},
         )
         self.assertEqual(expired_response.status_code, 401)
 
-        revoked_plaintext, _record = self._create_key(
-            name="Revoked",
-            revoked=True,
-        )
-        revoked_response = self.client.get(
+        legacy_plaintext, _record = self._create_key(name="Legacy")
+        stored = self._read_json(self.api_key_file)
+        stored[0]["revoked_at"] = "2026-12-12T12:30:00Z"
+        self._write_json(self.api_key_file, stored)
+        legacy_response = self.client.get(
             "/api/v1/me",
-            headers={"Authorization": f"Bearer {revoked_plaintext}"},
+            headers={"Authorization": f"Bearer {legacy_plaintext}"},
         )
-        self.assertEqual(revoked_response.status_code, 401)
+        self.assertEqual(legacy_response.status_code, 401)
 
     def test_account_lock_from_auth_or_hr_record_is_enforced(self) -> None:
         plaintext, _record = self._create_key()
@@ -340,6 +341,18 @@ class ApiKeyTests(unittest.TestCase):
 
         records = self._read_json(self.api_key_file)
         self.assertEqual(len(records), 1)
+        self.assertEqual(
+            set(records[0]),
+            {
+                "key_id",
+                "key_hash",
+                "employee_uuid",
+                "name",
+                "created_at",
+                "created_by_uuid",
+                "expires_at",
+            },
+        )
         self.assertNotIn(records[0]["key_hash"], body)
 
     def test_api_key_cannot_manage_keys(self) -> None:
@@ -351,12 +364,11 @@ class ApiKeyTests(unittest.TestCase):
         )
         self.assertIn(response.status_code, (401, 302, 403))
 
-    def test_revoke_and_rotate_change_key_status(self) -> None:
-        plaintext, record = self._create_key(name="Rotate me")
+    def test_rotate_replaces_key_and_revoke_deletes_it(self) -> None:
+        old_plaintext, record = self._create_key(name="Rotate me")
         key_id = record["key_id"]
         self._set_session()
-        page = self.client.get("/account/api-keys")
-        self.assertEqual(page.status_code, 200)
+        self.client.get("/account/api-keys")
         with self.client.session_transaction() as session:
             csrf_token = session["api_key_csrf_token"]
 
@@ -365,30 +377,100 @@ class ApiKeyTests(unittest.TestCase):
             data={"csrf_token": csrf_token},
         )
         self.assertEqual(rotated.status_code, 200)
-        body = rotated.get_data(as_text=True)
-        self.assertRegex(body, r"gdk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}")
+        new_plaintext = re.search(
+            r"gdk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}",
+            rotated.get_data(as_text=True),
+        ).group(0)
 
         records = self._read_json(self.api_key_file)
-        old_record = next(
-            item for item in records if item["key_id"] == key_id
+        self.assertEqual(len(records), 1)
+        self.assertNotEqual(records[0]["key_id"], key_id)
+        self.assertEqual(records[0]["name"], "Rotate me")
+        old_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {old_plaintext}"},
         )
-        self.assertIsNotNone(old_record["revoked_at"])
+        self.assertEqual(old_response.status_code, 401)
+        new_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {new_plaintext}"},
+        )
+        self.assertEqual(new_response.status_code, 200)
 
-        new_record = next(
-            item for item in records if item["key_id"] != key_id
-        )
         revoked = self.client.post(
-            f"/account/api-keys/{new_record['key_id']}/revoke",
+            f"/account/api-keys/{records[0]['key_id']}/revoke",
             data={"csrf_token": csrf_token},
         )
         self.assertEqual(revoked.status_code, 302)
-        records = self._read_json(self.api_key_file)
-        revoked_record = next(
-            item
-            for item in records
-            if item["key_id"] == new_record["key_id"]
+        self.assertEqual(self._read_json(self.api_key_file), [])
+        revoked_response = self.client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {new_plaintext}"},
         )
-        self.assertIsNotNone(revoked_record["revoked_at"])
+        self.assertEqual(revoked_response.status_code, 401)
+
+    def test_rotation_requires_an_active_source_key(self) -> None:
+        _plaintext, expired_record = self._build_record(
+            name="Expired",
+            expires_at="2020-01-01T00:00:00Z",
+        )
+        self._write_json(self.api_key_file, [expired_record])
+        _replacement_plaintext, replacement = self._build_record("Replacement")
+
+        self.assertFalse(
+            self.key_store.rotate(expired_record["key_id"], replacement)
+        )
+        self.assertFalse(self.key_store.rotate("0" * 12, replacement))
+        self.assertEqual(
+            [item["key_id"] for item in self._read_json(self.api_key_file)],
+            [expired_record["key_id"]],
+        )
+
+    def test_store_rejects_secret_bearing_and_unrecognized_fields(self) -> None:
+        plaintext, record = self._build_record(name="Leaky")
+        record["api_key"] = plaintext
+        with self.assertRaises(ValueError):
+            self.key_store.add(record)
+        self.assertEqual(self._read_json(self.api_key_file), [])
+
+    def test_store_rejects_already_expired_records(self) -> None:
+        _plaintext, record = self._build_record(
+            name="Stale",
+            expires_at="2020-01-01T00:00:00Z",
+        )
+        with self.assertRaises(ValueError):
+            self.key_store.add(record)
+        self.assertEqual(self._read_json(self.api_key_file), [])
+
+    def test_active_key_limit_and_duplicate_names_are_enforced(self) -> None:
+        self._create_key(name="First")
+        self._set_session()
+        self.client.get("/account/api-keys")
+        with self.client.session_transaction() as session:
+            csrf_token = session["api_key_csrf_token"]
+
+        duplicate = self.client.post(
+            "/account/api-keys",
+            data={"name": "first", "expiry_days": "90", "csrf_token": csrf_token},
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn(
+            "An active API key with that name already exists.",
+            duplicate.get_data(as_text=True),
+        )
+
+        for index in range(9):
+            self._create_key(name=f"Key {index}")
+        overflow = self.client.post(
+            "/account/api-keys",
+            data={"name": "Overflow", "expiry_days": "90", "csrf_token": csrf_token},
+        )
+        self.assertEqual(overflow.status_code, 400)
+        self.assertIn(
+            "maximum of 10 active API keys",
+            overflow.get_data(as_text=True),
+        )
+        self.assertEqual(len(self._read_json(self.api_key_file)), 10)
 
     def test_role_helpers_preserve_session_role_semantics(self) -> None:
         employee = {"roles": ["itsm_technician"], "role": "itsm_technician"}
@@ -403,19 +485,6 @@ class ApiKeyTests(unittest.TestCase):
                 ("hr_technician",),
                 require_all=False,
             )
-        )
-
-    def test_last_used_update_is_throttled(self) -> None:
-        plaintext, record = self._create_key()
-        key_id = record["key_id"]
-        self.assertTrue(
-            self.key_store.touch_last_used(key_id, "2026-12-12T12:00:00Z")
-        )
-        self.assertFalse(
-            self.key_store.touch_last_used(key_id, "2026-12-12T12:04:59Z")
-        )
-        self.assertTrue(
-            self.key_store.touch_last_used(key_id, "2026-12-12T12:05:01Z")
         )
 
 

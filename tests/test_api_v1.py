@@ -119,9 +119,10 @@ class ApiV1ReadTests(unittest.TestCase):
             "key_id": key_id,
             "key_hash": key_hash,
             "employee_uuid": "employee-uuid-1",
+            "name": "Test key",
+            "created_at": "2026-12-12T12:00:00Z",
+            "created_by_uuid": "employee-uuid-1",
             "expires_at": "2099-12-31T23:59:59Z",
-            "revoked_at": None,
-            "last_used_at": None,
         })
         return plaintext
 

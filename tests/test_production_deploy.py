@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Verify the deployment helper's ordering and failure behavior."""
 import os
 from pathlib import Path

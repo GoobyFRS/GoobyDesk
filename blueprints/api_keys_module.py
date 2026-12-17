@@ -112,20 +112,33 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _is_active(record: dict) -> bool:
-    if record.get("revoked_at"):
-        return False
-    expires_at = record.get("expires_at")
-    if not isinstance(expires_at, str):
-        return False
-    try:
-        expires_time = datetime.strptime(
-            expires_at,
-            "%Y-%m-%dT%H:%M:%SZ",
-        ).replace(tzinfo=timezone.utc)
-    except ValueError:
-        return False
-    return expires_time > _utc_now()
+def _visible_records(key_store: ApiKeyStore, employee_uuid: str | None) -> list[dict]:
+    """Return active keys the session may see: all for admins, else the owner's."""
+    records = key_store.load_all()
+    if ROLE_ADMIN in session.get("roles", []):
+        return records
+    return [
+        record
+        for record in records
+        if employee_uuid and record.get("employee_uuid") == employee_uuid
+    ]
+
+
+def _find_active_owned_key(
+    key_store: ApiKeyStore,
+    key_id: str,
+    employee_uuid: str,
+) -> dict | None:
+    """Return an unexpired key record owned by the employee, if one exists."""
+    return next(
+        (
+            record
+            for record in key_store.load_all()
+            if record.get("key_id") == key_id
+            and record.get("employee_uuid") == employee_uuid
+        ),
+        None,
+    )
 
 
 @api_keys_module_bp.route("/api-keys", methods=["GET"])
@@ -138,13 +151,7 @@ def api_key_dashboard():
         abort(403)
 
     key_store = _get_api_key_store()
-    records = key_store.load_all()
-    if ROLE_ADMIN not in session.get("roles", []):
-        records = [
-            record
-            for record in records
-            if record.get("employee_uuid") == employee.get("uuid")
-        ]
+    records = _visible_records(key_store, employee.get("uuid"))
 
     response = make_response(render_template(
         "account/api_keys.html",
@@ -184,12 +191,10 @@ def create_api_key():
         return _render_create_error("Expiry must be 30, 90, or 365 days.")
 
     key_store = _get_api_key_store()
-    records = key_store.load_all()
     active_owner_keys = [
         record
-        for record in records
+        for record in key_store.load_all()
         if record.get("employee_uuid") == employee_uuid
-        and _is_active(record)
     ]
     if len(active_owner_keys) >= MAX_ACTIVE_KEYS:
         return _render_create_error("The maximum of 10 active API keys has been reached.")
@@ -211,15 +216,9 @@ def create_api_key():
             "key_hash": key_hash,
             "employee_uuid": employee_uuid,
             "name": name,
-            "allowed_roles": None,
             "created_at": created_at,
             "created_by_uuid": employee_uuid,
             "expires_at": expires_at,
-            "last_used_at": None,
-            "revoked_at": None,
-            "revoked_by_uuid": None,
-            "rotated_from": None,
-            "rotated_to": None,
         }
         if key_store.add(record):
             break
@@ -234,13 +233,7 @@ def create_api_key():
     )
     response = make_response(render_template(
         "account/api_keys.html",
-        api_keys=key_store.load_all()
-        if ROLE_ADMIN in session.get("roles", [])
-        else [
-            record
-            for record in key_store.load_all()
-            if record.get("employee_uuid") == employee_uuid
-        ],
+        api_keys=_visible_records(key_store, employee_uuid),
         csrf_token=_get_csrf_token(),
         loggedInTech=employee.get("tech_username"),
         new_api_key=plaintext,
@@ -253,17 +246,12 @@ def create_api_key():
 def _render_create_error(message: str):
     employee = _find_session_employee()
     key_store = _get_api_key_store()
-    records = key_store.load_all()
-    if employee is not None and ROLE_ADMIN not in session.get("roles", []):
-        employee_uuid = employee.get("uuid")
-        records = [
-            record
-            for record in records
-            if record.get("employee_uuid") == employee_uuid
-        ]
     response = make_response(render_template(
         "account/api_keys.html",
-        api_keys=records,
+        api_keys=_visible_records(
+            key_store,
+            employee.get("uuid") if employee is not None else None,
+        ),
         csrf_token=_get_csrf_token(),
         loggedInTech=session.get("technician"),
         error=message,
@@ -275,7 +263,7 @@ def _render_create_error(message: str):
 @api_keys_module_bp.route("/api-keys/<key_id>/rotate", methods=["POST"])
 @role_required("*")
 def rotate_api_key(key_id: str):
-    """Rotate an API key owned by the current user."""
+    """Atomically replace an owned, active key with a new one."""
     _reject_api_authorization()
     _validate_csrf()
 
@@ -287,12 +275,8 @@ def rotate_api_key(key_id: str):
         abort(403)
 
     key_store = _get_api_key_store()
-    old_record = key_store.find_by_key_id(key_id)
-    if (
-        old_record is None
-        or old_record.get("employee_uuid") != employee_uuid
-        or old_record.get("revoked_at")
-    ):
+    old_record = _find_active_owned_key(key_store, key_id, employee_uuid)
+    if old_record is None:
         abort(404)
 
     for _ in range(100):
@@ -303,26 +287,16 @@ def rotate_api_key(key_id: str):
             "key_hash": key_hash,
             "employee_uuid": employee_uuid,
             "name": old_record.get("name", "API key"),
-            "allowed_roles": None,
             "created_at": format_utc(now),
             "created_by_uuid": employee_uuid,
             "expires_at": format_utc(now + timedelta(days=90)),
-            "last_used_at": None,
-            "revoked_at": None,
-            "revoked_by_uuid": None,
-            "rotated_from": key_id,
-            "rotated_to": None,
         }
-        rotated_record = key_store.rotate(
-            key_id,
-            new_record,
-            format_utc(now),
-            employee_uuid,
-        )
-        if rotated_record is not None:
+        if key_store.rotate(key_id, new_record):
             break
+        if _find_active_owned_key(key_store, key_id, employee_uuid) is None:
+            abort(404)
     else:
-        return _render_create_error("Could not allocate a unique API-key ID.")
+        return _render_create_error("Could not rotate the API key. Try again.")
 
     API_KEY_LOGGER.info(
         "API KEY - rotated actor=%s target=%s key_id=%s result=ok",
@@ -330,16 +304,9 @@ def rotate_api_key(key_id: str):
         pseudonymize_api_actor(employee_uuid),
         key_id,
     )
-    records = key_store.load_all()
-    if ROLE_ADMIN not in session.get("roles", []):
-        records = [
-            record
-            for record in records
-            if record.get("employee_uuid") == employee_uuid
-        ]
     response = make_response(render_template(
         "account/api_keys.html",
-        api_keys=records,
+        api_keys=_visible_records(key_store, employee_uuid),
         csrf_token=_get_csrf_token(),
         loggedInTech=employee.get("tech_username"),
         new_api_key=plaintext,
@@ -352,7 +319,7 @@ def rotate_api_key(key_id: str):
 @api_keys_module_bp.route("/api-keys/<key_id>/revoke", methods=["POST"])
 @role_required("*")
 def revoke_api_key(key_id: str):
-    """Revoke an owned key or any key when the session is admin."""
+    """Delete an owned key, or any key when the session is admin."""
     _reject_api_authorization()
     _validate_csrf()
 
@@ -371,7 +338,8 @@ def revoke_api_key(key_id: str):
     if not is_admin and key_record.get("employee_uuid") != employee_uuid:
         abort(403)
 
-    key_store.revoke(key_id, employee_uuid, format_utc(_utc_now()))
+    if not key_store.revoke(key_id):
+        abort(404)
     API_KEY_LOGGER.info(
         "API KEY - revoked actor=%s target=%s key_id=%s result=ok",
         pseudonymize_api_actor(employee_uuid),
@@ -379,5 +347,4 @@ def revoke_api_key(key_id: str):
         key_id,
     )
     return redirect(url_for("api_keys_module.api_key_dashboard"))
-
 

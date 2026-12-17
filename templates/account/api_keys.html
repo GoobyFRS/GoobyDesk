@@ -82,8 +82,6 @@
                             <th>Key ID</th>
                             <th>Created</th>
                             <th>Expires</th>
-                            <th>Last Used</th>
-                            <th>Status</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -94,10 +92,7 @@
                             <td>{{ api_key.key_id }}</td>
                             <td>{{ api_key.created_at }}</td>
                             <td>{{ api_key.expires_at }}</td>
-                            <td>{{ api_key.last_used_at or "Never" }}</td>
-                            <td>{{ "Revoked" if api_key.revoked_at else "Active" }}</td>
                             <td>
-                                {% if not api_key.revoked_at %}
                                 <form
                                     method="post"
                                     action="{{ url_for('api_keys_module.rotate_api_key', key_id=api_key.key_id) }}"
@@ -114,7 +109,6 @@
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                     <button type="submit" class="submit-btn">Revoke</button>
                                 </form>
-                                {% endif %}
                             </td>
                         </tr>
                         {% endfor %}

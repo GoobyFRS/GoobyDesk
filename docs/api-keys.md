@@ -74,19 +74,29 @@ authenticated browser session and CSRF validation.
 
 ## Lifecycle
 
-- **Create:** up to 10 active keys per user.
-- **Rotate:** creates a replacement key with a 90-day expiry and revokes the old
-  key.
-- **Revoke:** the owner or an administrator may revoke a key.
-- **Expire:** keys stop working at their configured expiry time.
+- **Create:** up to 10 active keys per user. Names must be unique among that
+  user's active keys.
+- **Rotate:** atomically replaces one active key with a new key that has a
+  90-day expiry. The old key is deleted and stops authenticating immediately.
+  Missing, expired, or other-owner keys cannot be rotated.
+- **Revoke:** deletes the key immediately. It stops authenticating at once and
+  cannot be restored. The owner or an administrator may revoke a key.
+- **Expire:** keys stop working at their configured expiry time and are removed
+  from storage on the next write.
 - **Delete employee:** the employee auth and HR records are removed, so the key
   becomes inert.
 
 ## Logging and Storage
 
-API-key records are stored in `prod_data/api_keys.json`, while secret material is
-stored only as a SHA-256 hash. Records are included in normal GoobyDesk backups
-but never contain a recoverable plaintext key.
+API-key records are stored in `prod_data/api_keys.json`. The file contains only
+active keys, each with a public key ID, a SHA-256 hash of the full key, the owning
+employee UUID, name, creation time, creator UUID, and expiry time. Revoked and
+expired keys are not kept as history, and last-used times are not recorded.
+
+Records with unrecognized or secret-bearing fields are rejected before they are
+written. Legacy records marked with `revoked_at` never authenticate and are
+dropped on the next write. Secret material is never recoverable from storage, and
+records are included in normal GoobyDesk backups.
 
 API-key audit logs include pseudonymized actor and target identifiers, public key
 IDs, timestamps, and result codes. Plaintext keys and key hashes are never logged.
