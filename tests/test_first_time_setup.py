@@ -31,7 +31,7 @@ class PinnedSetupSourceTests(unittest.TestCase):
         script = SETUP_SCRIPT.read_text(encoding="utf-8")
         self.assertIn(
             'SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-'
-            '92f56dd49868fd935cd1bb71edf60b316f525b26}',
+            'e8ac5e70dd08015982a6dcfbae872e957fecbd75}',
             script,
         )
         self.assertNotIn("git clone --depth 1", script)

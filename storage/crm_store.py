@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 from local_handlers.local_config_loader import load_core_config
-from storage.json_store import JsonStore
+from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
 class CrmStore:
@@ -19,6 +19,10 @@ class CrmStore:
     def from_config(cls) -> "CrmStore":
         config = load_core_config()
         return cls(config["core"]["customers_file"])
+
+    def transaction(self) -> DirectoryLock:
+        """Return the lock to hold while loading, changing, and saving records."""
+        return self.store.lock()
 
     def load_all(self) -> list[dict[str, Any]]:
         # Returns a list of customer dicts or an empty list when store is malformed.
@@ -33,10 +37,11 @@ class CrmStore:
         all_customers = customers if customers is not None else self.load_all()
         current_year = datetime.now(timezone.utc).year
         year_prefix = f"CID-{current_year}-"
-        existing_ids = [
-            customer.get("customer_id", "")
-            for customer in all_customers
-            if customer.get("customer_id", "").startswith(year_prefix)
-        ]
-        next_sequence = len(existing_ids) + 1
+        used_sequences = [0]
+        for customer in all_customers:
+            customer_id = str(customer.get("customer_id") or "")
+            sequence_text = customer_id.removeprefix(year_prefix)
+            if sequence_text != customer_id and sequence_text.isdecimal():
+                used_sequences.append(int(sequence_text))
+        next_sequence = max(used_sequences) + 1
         return f"{year_prefix}{next_sequence:04d}"

@@ -1,0 +1,42 @@
+name: Installer
+
+# Installs the pinned revision on a disposable Linux host, then deploys main over it.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - helper_scripts/first_time_setup.sh
+      - helper_scripts/deploy_production.sh
+      - .github/workflows/installer.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run first-time setup
+        run: sudo bash helper_scripts/first_time_setup.sh
+
+      - name: Start the service
+        run: |
+          sudo systemctl start goobydesk.service
+          curl --fail --silent --show-error --retry 10 --retry-connrefused \
+            http://127.0.0.1:8000/api/status
+
+      - name: Deploy main
+        run: |
+          sudo /usr/local/sbin/goobydesk-deploy "$(git rev-parse origin/main)"
+          curl --fail --silent --show-error --retry 10 --retry-connrefused \
+            http://127.0.0.1:8000/api/status
+
+      - name: Show service logs
+        if: failure()
+        run: sudo journalctl -u goobydesk.service --no-pager -n 100

@@ -47,6 +47,18 @@ Because Admins and Managers bypass explicit role checks, they can access every m
 
 After the password is verified, login is refused (generic "Invalid credentials." and a warning log) when the auth record is locked or has `login_enabled: false`, or when the matching HR record (looked up by `uuid` in the configured `hr_file`) is access-locked, login-disabled, `terminated`, or has a `termination_date` that has passed. These are the same rules API keys use (`is_login_blocked()` in `local_handlers/api_key_auth.py`). An auth account with no HR record can still log in. Legacy passwords are not migrated for refused accounts.
 
+## Assigning Access Roles
+
+The server limits which access role a user can set when creating or editing an employee:
+
+| Signed-in role | Can assign |
+| --- | --- |
+| HR Technician | ITSM Technician, HR Technician |
+| Manager | ITSM Technician, HR Technician, Manager |
+| Administrator | Any role |
+
+Changing a role requires permission for both the old and the new role, so an HR technician cannot demote an administrator. Other fields on that employee stay editable. A role change updates the login record and the HR record. It applies at the next sign-in; API keys use it immediately.
+
 ## Notes for Contributors
 
 - Always use the `ROLE_*` constants from `local_handlers/auth_decorators.py` rather than hardcoded role strings, so role names stay consistent.

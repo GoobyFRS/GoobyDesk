@@ -195,14 +195,6 @@ def load_tickets():
     """
     return ticket_store.load_all()
 
-# Writes to the ticket file database. Eventually needs file locking for Linux.
-def save_tickets(tickets):
-    """Persist tickets to storage.
-    Args: tickets (list[dict]): Tickets to save.
-    """
-    ticket_store.save_all(tickets)
-    logging.debug("The Ticket JSON Database file was modified.")
-
 # Read/Loads the employee file into memory.
 def load_employees():
     """Load employee records from storage.
@@ -210,13 +202,25 @@ def load_employees():
     """
     return employee_store.load_all()
     
-# Helper script for secure password hasing auto-migration.
-def save_employees(employees):
-    """Persist employee records to storage.
-    Args: employees (list[dict]): Employee records to save.
+def _migrate_legacy_password(employee_uuid: str | None, username: str, password: str) -> None:
+    """Replace a verified legacy plaintext password with a bcrypt hash.
+    Args:
+        employee_uuid: UUID of the authenticated record, when it has one.
+        username: Stored username of the authenticated record.
+        password: The password that was just verified.
     """
-    employee_store.save_all(employees)
-    logging.debug("The Employee JSON Database file was modified.")
+    password_hash = hash_password(password)
+    with employee_store.transaction():
+        employees = employee_store.load_all()
+        for employee in employees:
+            if employee.get("uuid") != employee_uuid or employee.get("tech_username") != username:
+                continue
+            # Skip if an administrator reset the password in the meantime.
+            if employee.get("tech_authcode") == password:
+                employee["password_hash"] = password_hash
+                del employee["tech_authcode"]
+                employee_store.save_all(employees)
+            return
 
 def _assign_roles_to_session(employee: dict) -> None:
     """Populate `session['roles']` from an employee record.
@@ -234,13 +238,6 @@ def _assign_roles_to_session(employee: dict) -> None:
         return
 
     session["roles"] = []
-
-# Generate a new ticket number.
-def generate_ticket_number():
-    """Generate next ticket number for current year.
-    Returns: str: New ticket identifier.
-    """
-    return ticket_store.next_ticket_number(datetime.now().year)
 
 # Generate a new change request number.
 def generate_change_request_number():
@@ -280,12 +277,11 @@ def home():
 
         # Build and persist ticket; handle form problems separately from side-effects
         try:
-            ticket_number = generate_ticket_number()
-            new_ticket = ticket_builder.build_ticket_record(
-                request.form,
-                ticket_number,
-                source="web", technician=resolve_preferred_name(session.get("technician")))
-            ticket_store.append(new_ticket)
+            technician = resolve_preferred_name(session.get("technician"))
+            new_ticket = ticket_store.create(
+                lambda new_number: ticket_builder.build_ticket_record(
+                    request.form, new_number, source="web", technician=technician))
+            ticket_number = new_ticket["ticket_number"]
             logging.info("Ticket %s created.", ticket_number)
         except KeyError as e:
             logging.error("Missing required form field in ticket submission")
@@ -385,9 +381,7 @@ def login():
         if _is_login_refused(user):
             logging.warning("Failed login attempt (account status) actor=%s", actor)
             return _render_login("Invalid credentials.")
-        user["password_hash"] = hash_password(password)
-        del user["tech_authcode"]
-        save_employees(employees)
+        _migrate_legacy_password(user.get("uuid"), user["tech_username"], password)
         _start_technician_session(user)
         logging.info("Login via legacy password auto-migrated actor=%s", actor)
         return redirect(url_for("itsm.dashboard"))
