@@ -3,7 +3,6 @@
 from __future__ import annotations
 import logging
 import re
-from datetime import datetime
 from urllib.parse import urlparse
 from flask import Blueprint, current_app, render_template, request
 from local_handlers.turnstile import (
@@ -141,25 +140,21 @@ def submit_media_request():
                 "https:// and ending on imdb.com.")
             return render_template("public/media_request.html", **context)
 
-        ticket_number = _get_ticket_store().next_ticket_number(
-            datetime.now().year,)
         ticket_body = description
         if imdb_link:
             ticket_body = f"{ticket_body}\n\nIMDB Link: {imdb_link}"
 
-        ticket = build_ticket_record(
-            {
-                "requestor_name": requestor_name,
-                "ticket_subject": f"Media Request - {media_type}",
-                "ticket_body": ticket_body,
-                "request_type": media_type,
-                "ticket_impact": "Low",
-                "ticket_urgency": "Normal",
-            },
-            ticket_number,
-            source="web",)
-
-        _get_ticket_store().append(ticket)
+        ticket_fields = {
+            "requestor_name": requestor_name,
+            "ticket_subject": f"Media Request - {media_type}",
+            "ticket_body": ticket_body,
+            "request_type": media_type,
+            "ticket_impact": "Low",
+            "ticket_urgency": "Normal",
+        }
+        ticket = _get_ticket_store().create(
+            lambda new_number: build_ticket_record(ticket_fields, new_number, source="web"))
+        ticket_number = ticket["ticket_number"]
         logger.info("MEDIA REQUEST MODULE - Media request ticket %s created (type=%s).", ticket_number, media_type)
         context["success_message"] = ( f"Your media request has been logged as ticket {ticket_number}.")
         context["ticket_number"] = ticket_number

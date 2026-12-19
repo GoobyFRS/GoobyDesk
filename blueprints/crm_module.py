@@ -12,6 +12,7 @@ from functools import wraps
 
 from flask import Blueprint, render_template, request, redirect, url_for, session, Response, current_app, flash
 from markupsafe import escape
+from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
 from storage.crm_store import CrmStore
@@ -263,6 +264,12 @@ def crm_dashboard():
 @crm_module_bp.route("/submit-new", methods=["GET", "POST"])
 @role_required(ROLE_ITSM_TECH)
 def new_customer():
+    """Render the creation form or create a customer."""
+    with request_transaction(_get_crm_store()):
+        return _new_customer()
+
+
+def _new_customer():
     """Render creation form (GET) and create a new customer (POST)."""
     actor = resolve_preferred_name(session.get("technician"))
     if request.method == "GET":
@@ -361,6 +368,12 @@ def customer_profile(uuid):
 @role_required(ROLE_ITSM_TECH)
 def add_customer_note(uuid):
     """Append a single worknote to a customer record."""
+    with request_transaction(_get_crm_store()):
+        return _add_customer_note(uuid)
+
+
+def _add_customer_note(uuid):
+    """Append a single worknote to a customer record."""
     actor = resolve_preferred_name(session.get("technician"))
     note_content = (request.form.get("note_content") or "").strip()
     if not note_content:
@@ -395,6 +408,12 @@ def add_customer_note(uuid):
 @crm_module_bp.route("/customer/<uuid>/edit", methods=["GET", "POST"])
 @role_required(ROLE_ITSM_TECH)
 def edit_customer(uuid):
+    """Render the edit form or update a customer."""
+    with request_transaction(_get_crm_store()):
+        return _edit_customer(uuid)
+
+
+def _edit_customer(uuid):
     """Render edit form (GET) and apply updates to an existing customer (POST)."""
     actor = resolve_preferred_name(session.get("technician"))
     customers = load_customers_file()
@@ -436,6 +455,14 @@ def edit_customer(uuid):
 @crm_module_bp.route("/customer/<uuid>/delete", methods=["POST"])
 @role_required(ROLE_ITSM_TECH)
 def delete_customer(uuid):
+    """Delete a customer record and unlink any related services."""
+    from blueprints.serviceid_module import _get_service_appid_store
+
+    with request_transaction(_get_crm_store(), _get_service_appid_store()):
+        return _delete_customer(uuid)
+
+
+def _delete_customer(uuid):
     """Delete a customer record and unlink any related services."""
     actor = resolve_preferred_name(session.get("technician"))
     customers = load_customers_file()

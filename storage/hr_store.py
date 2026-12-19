@@ -7,7 +7,7 @@ store as a simple in-memory list API.
 from __future__ import annotations
 from typing import Any
 from local_handlers.local_config_loader import load_core_config
-from storage.json_store import JsonStore
+from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
 class HrStore:
@@ -20,6 +20,10 @@ class HrStore:
     def from_config(cls) -> "HrStore":
         config = load_core_config()
         return cls(config["core"]["hr_file"])
+
+    def transaction(self) -> DirectoryLock:
+        """Return the lock to hold while loading, changing, and saving records."""
+        return self.store.lock()
 
     def load_all(self) -> list[dict[str, Any]]:
         # Return normalized list of employee records.

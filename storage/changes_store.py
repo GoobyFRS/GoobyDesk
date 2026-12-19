@@ -19,7 +19,7 @@ from storage.change_entity_stores import (
     ChangePolicyStore,
 )
 from storage.change_records import normalize_change_record
-from storage.json_store import JsonStore
+from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,10 @@ class ChangesStore:
     def from_config(cls) -> "ChangesStore":
         config = load_core_config()
         return cls(config["core"]["changes_file"])
+
+    def transaction(self) -> DirectoryLock:
+        """Return the lock to hold while loading, changing, and saving records."""
+        return self.store.lock()
 
     def load_all(self) -> list[dict[str, Any]]:
         """Return legacy-compatible, normalized change records."""
@@ -143,23 +147,24 @@ class ChangesStore:
         Returns:
             Number of records that gained a schema version or required field.
         """
-        raw_records = self.load_raw_strict()
-        normalized_records = [
-            normalize_change_record(record) for record in raw_records
-        ]
-        migrated_count = sum(
-            raw_record != normalized_record
-            for raw_record, normalized_record in zip(
-                raw_records,
-                normalized_records,
+        with self.transaction():
+            raw_records = self.load_raw_strict()
+            normalized_records = [
+                normalize_change_record(record) for record in raw_records
+            ]
+            migrated_count = sum(
+                raw_record != normalized_record
+                for raw_record, normalized_record in zip(
+                    raw_records,
+                    normalized_records,
+                )
             )
-        )
-        if migrated_count == 0:
-            return 0
+            if migrated_count == 0:
+                return 0
 
-        if self.store.exists():
-            self.store.backup()
-        self.store.write(normalized_records)
+            if self.store.exists():
+                self.store.backup()
+            self.store.write(normalized_records)
         logger.info(
             "CHANGES STORE - Normalized %s legacy records at %s",
             migrated_count,

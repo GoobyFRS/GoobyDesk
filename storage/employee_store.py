@@ -7,7 +7,7 @@ used by the local authentication subsystem (passwords, authcodes).
 from __future__ import annotations
 from typing import Any
 from local_handlers.local_config_loader import load_core_config
-from storage.json_store import JsonStore
+from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
 class EmployeeStore:
@@ -19,6 +19,10 @@ class EmployeeStore:
     def from_config(cls) -> "EmployeeStore":
         config = load_core_config()
         return cls(config["core"]["employee_auth_file"])
+
+    def transaction(self) -> DirectoryLock:
+        """Return the lock to hold while loading, changing, and saving records."""
+        return self.store.lock()
 
     def load_all(self) -> list[dict[str, Any]]:
         # Return list of employee auth records; guard against malformed payloads.

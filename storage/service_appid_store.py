@@ -7,7 +7,7 @@ list of dicts for callers.
 from __future__ import annotations
 from typing import Any
 from local_handlers.local_config_loader import load_core_config
-from storage.json_store import JsonStore
+from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
 class ServiceAppIdStore:
@@ -19,6 +19,10 @@ class ServiceAppIdStore:
     def from_config(cls) -> "ServiceAppIdStore":
         config = load_core_config()
         return cls(config["core"]["serviceid_appid_file"])
+
+    def transaction(self) -> DirectoryLock:
+        """Return the lock to hold while loading, changing, and saving records."""
+        return self.store.lock()
 
     def load_all(self) -> list[dict[str, Any]]:
         # Normalize payload to a list of dicts so callers always receive

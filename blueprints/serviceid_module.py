@@ -20,6 +20,7 @@ from flask import (
 
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
 from local_handlers.local_config_loader import load_core_config
+from local_handlers.request_transaction import request_transaction
 from local_handlers.serviceid_schema import (
     APP_PROFILES,
     SECTIONS,
@@ -58,6 +59,12 @@ def _get_service_appid_store():
     service_file = core_cfg.get("serviceid_file") or core_cfg.get("serviceid_appid_file")
     logger.debug("SERVICEID MODULE - Opening service store file=%s", service_file)
     return ServiceAppIdStore(service_file)
+
+def _get_linked_stores():
+    """Return the service and customer stores, which service writes update together."""
+    from blueprints.crm_module import _get_crm_store
+
+    return _get_service_appid_store(), _get_crm_store()
 
 def _resolve_customer_uuid_from_id(normalized_customer_id: str) -> str:
     """Return the matching customer UUID for a customer_id when one exists."""
@@ -371,6 +378,12 @@ def _build_service_from_csv_row(service: dict, row: dict, now_timestamp: str) ->
 @role_required(ROLE_ITSM_TECH)
 def import_services_csv():
     """Import service records from a CSV upload."""
+    with request_transaction(*_get_linked_stores()):
+        return _import_services_csv()
+
+
+def _import_services_csv():
+    """Import service records from a CSV upload."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     if request.method == "GET":
         logger.info("SERVICEID MODULE - CSV import form opened actor=%s", _pseudonymize_actor(actor))
@@ -531,6 +544,12 @@ def service_profile(uuid):
 @role_required(ROLE_ITSM_TECH)
 def edit_service(uuid):
     """Render and process the service edit form for a given record."""
+    with request_transaction(*_get_linked_stores()):
+        return _edit_service(uuid)
+
+
+def _edit_service(uuid):
+    """Render and process the service edit form for a given record."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     services = load_service_appids()
     service = next((record for record in services if record.get("uuid") == uuid), None)
@@ -634,6 +653,12 @@ def edit_service(uuid):
 @role_required(ROLE_ITSM_TECH)
 def delete_service(uuid):
     """Delete a service record and unlink it from the owning customer."""
+    with request_transaction(*_get_linked_stores()):
+        return _delete_service(uuid)
+
+
+def _delete_service(uuid):
+    """Delete a service record and unlink it from the owning customer."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     services = load_service_appids()
     service = next((record for record in services if record.get("uuid") == uuid), None)
@@ -660,6 +685,12 @@ def delete_service(uuid):
 @serviceid_module_bp.route("/submit-new", methods=["GET", "POST"])
 @role_required(ROLE_ITSM_TECH)
 def new_service():
+    """Render and process the service creation form."""
+    with request_transaction(*_get_linked_stores()):
+        return _new_service()
+
+
+def _new_service():
     """Render and process the service creation form."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     if request.method == "GET":

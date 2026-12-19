@@ -335,11 +335,12 @@ def submit_new() -> str:
         ), 400
 
     try:
-        new_change = _build_change_record(request.form)
         workflow = _get_workflow_service()
         actor = _get_actor()
-        workflow.create_draft(new_change, actor)
-        workflow.submit(new_change["change_number"], actor)
+        with workflow.store.changes.transaction():
+            new_change = _build_change_record(request.form)
+            workflow.create_draft(new_change, actor)
+            workflow.submit(new_change["change_number"], actor)
     except (OSError, ValueError) as exc:
         logger.error("CHANGES MODULE - Storage preflight failed: %s", exc)
         return render_template(
@@ -454,7 +455,9 @@ def _run_workflow_action(change_number: str, action: str):
         abort(404)
 
     try:
-        updated = operation()
+        # Checks and writes must see the same state, e.g. for two approvals at once.
+        with workflow.store.changes.transaction():
+            updated = operation()
     except (ChangeNotFoundError, ChangeAuthorizationError) as exc:
         status_code = 404 if isinstance(exc, ChangeNotFoundError) else 403
         logger.warning(
