@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
 import re
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -20,6 +22,57 @@ from local_handlers.auth_decorators import (
     roles_satisfy,
 )
 from storage.api_key_store import MAX_ACTIVE_KEYS, ApiKeyLimitError, ApiKeyStore
+
+CONCURRENCY_TIMEOUT_SECONDS = 60
+ROTATION_ATTEMPTS = 8
+RACE_ROUNDS = 20
+PROCESS_JOIN_SECONDS = 60
+
+
+def build_key_record(name: str, owner: str = "employee-uuid-1") -> dict:
+    """Return a valid active key record for an owner."""
+    _, key_id, key_hash = generate_api_key()
+    return {
+        "key_id": key_id,
+        "key_hash": key_hash,
+        "employee_uuid": owner,
+        "name": name,
+        "created_at": "2026-12-12T12:00:00Z",
+        "created_by_uuid": owner,
+        "expires_at": "2099-12-31T23:59:59Z",
+    }
+
+
+def run_overlapping(operations: list, barrier_timeout: float = 30) -> list:
+    """Run callables in threads released together by a barrier; return results in order."""
+    barrier = threading.Barrier(len(operations), timeout=barrier_timeout)
+
+    def run(operation):
+        barrier.wait()
+        return operation()
+
+    with ThreadPoolExecutor(max_workers=len(operations)) as executor:
+        futures = [executor.submit(run, operation) for operation in operations]
+        return [future.result(timeout=CONCURRENCY_TIMEOUT_SECONDS) for future in futures]
+
+
+def create_keys_in_process(key_path: str, owner: str, records: list, barrier) -> None:
+    """Add records through a new store each time, after all workers are ready."""
+    barrier.wait(timeout=PROCESS_JOIN_SECONDS)
+    for record in records:
+        ApiKeyStore(key_path).add({**record, "employee_uuid": owner, "created_by_uuid": owner})
+
+
+def revoke_key_in_process(key_path: str, key_id: str, barrier) -> None:
+    """Revoke a key through a new store, after all workers are ready."""
+    barrier.wait(timeout=PROCESS_JOIN_SECONDS)
+    ApiKeyStore(key_path).revoke(key_id)
+
+
+def rotate_key_in_process(key_path: str, key_id: str, replacement: dict, barrier) -> None:
+    """Rotate a key through a new store, after all workers are ready."""
+    barrier.wait(timeout=PROCESS_JOIN_SECONDS)
+    ApiKeyStore(key_path).rotate(key_id, replacement)
 
 
 class ApiKeyTests(unittest.TestCase):
@@ -534,6 +587,87 @@ class ApiKeyTests(unittest.TestCase):
         self._write_json(self.api_key_file, [expired, *others])
         _, record = self._build_record(name="Test key")
         self.assertTrue(self.key_store.add(record))
+
+    def test_revoke_racing_with_creates_loses_nothing(self) -> None:
+        owners = [f"owner-{index}" for index in range(4)]
+        victim = build_key_record("Victim")
+        self.assertTrue(ApiKeyStore(self.api_key_file).add(victim))
+        created = [
+            build_key_record(f"Key {index}", owner)
+            for owner in owners
+            for index in range(5)
+        ]
+        operations = [lambda: ApiKeyStore(self.api_key_file).revoke(victim["key_id"])]
+        operations += [
+            (lambda record=record: ApiKeyStore(self.api_key_file).add(record))
+            for record in created
+        ]
+        results = run_overlapping(operations)
+
+        self.assertTrue(results[0])
+        self.assertTrue(all(results[1:]))
+        stored_ids = {record["key_id"] for record in self._read_json(self.api_key_file)}
+        self.assertNotIn(victim["key_id"], stored_ids)
+        self.assertEqual(stored_ids, {record["key_id"] for record in created})
+
+    def test_simultaneous_rotations_of_one_key_keep_one_replacement(self) -> None:
+        original = build_key_record("Original")
+        self.assertTrue(ApiKeyStore(self.api_key_file).add(original))
+        replacements = [build_key_record(f"Rotated {index}") for index in range(ROTATION_ATTEMPTS)]
+        results = run_overlapping([
+            (lambda record=record: ApiKeyStore(self.api_key_file).rotate(original["key_id"], record))
+            for record in replacements
+        ])
+
+        self.assertEqual(results.count(True), 1)
+        stored_ids = [record["key_id"] for record in self._read_json(self.api_key_file)]
+        winner = replacements[results.index(True)]
+        self.assertEqual(stored_ids, [winner["key_id"]])
+
+    def test_revoke_racing_with_rotate_removes_the_old_key(self) -> None:
+        for _ in range(RACE_ROUNDS):
+            original = build_key_record("Original")
+            self._write_json(self.api_key_file, [original])
+            replacement = build_key_record("Replacement")
+            revoked, rotated = run_overlapping([
+                lambda: ApiKeyStore(self.api_key_file).revoke(original["key_id"]),
+                lambda: ApiKeyStore(self.api_key_file).rotate(original["key_id"], replacement),
+            ])
+
+            stored_ids = [record["key_id"] for record in self._read_json(self.api_key_file)]
+            self.assertNotIn(original["key_id"], stored_ids)
+            # One order only: revoke first (rotate fails) or rotate first (revoke finds nothing).
+            self.assertNotEqual(revoked, rotated)
+            self.assertEqual(stored_ids, [replacement["key_id"]] if rotated else [])
+
+    def test_processes_create_revoke_and_rotate_without_losing_keys(self) -> None:
+        context = multiprocessing.get_context("spawn")
+        revoked = build_key_record("Revoked")
+        rotated = build_key_record("Rotated")
+        replacement = build_key_record("Replacement")
+        self._write_json(self.api_key_file, [revoked, rotated])
+        created = [build_key_record(f"Key {index}", "owner-a") for index in range(6)]
+        created_other = [build_key_record(f"Key {index}", "owner-b") for index in range(6)]
+        barrier = context.Barrier(4)
+        workers = [
+            context.Process(target=create_keys_in_process, args=(self.api_key_file, "owner-a", created, barrier)),
+            context.Process(target=create_keys_in_process, args=(self.api_key_file, "owner-b", created_other, barrier)),
+            context.Process(target=revoke_key_in_process, args=(self.api_key_file, revoked["key_id"], barrier)),
+            context.Process(target=rotate_key_in_process, args=(self.api_key_file, rotated["key_id"], replacement, barrier)),
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=PROCESS_JOIN_SECONDS)
+            if worker.is_alive():
+                worker.terminate()
+                self.fail("Worker process did not finish in time.")
+            self.assertEqual(worker.exitcode, 0)
+
+        stored_ids = {record["key_id"] for record in self._read_json(self.api_key_file)}
+        expected_ids = {record["key_id"] for record in created + created_other}
+        expected_ids.add(replacement["key_id"])
+        self.assertEqual(stored_ids, expected_ids)
 
     def test_role_helpers_preserve_session_role_semantics(self) -> None:
         employee = {"roles": ["itsm_technician"], "role": "itsm_technician"}
