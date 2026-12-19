@@ -17,7 +17,7 @@ RUNTIME_USER=goober
 RUNTIME_GROUP=goober
 LOGFILE=/var/log/goobydesk.log
 # Update this default only to a reviewed full commit SHA reachable from origin/main.
-SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-92f56dd49868fd935cd1bb71edf60b316f525b26}
+SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-e8ac5e70dd08015982a6dcfbae872e957fecbd75}
 REPOSITORY_URL=https://github.com/GoobyFRS/GoobyDesk.git
 
 if [[ ! "$SOURCE_REVISION" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
