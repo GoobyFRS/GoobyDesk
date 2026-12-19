@@ -45,8 +45,6 @@
         {% set emergency_contact = employee.get('emergency_contact', {}) if employee else {} %}
         {% set minecraft = employee.get('minecraft', {}) if employee else {} %}
         {% set discord = employee.get('discord', {}) if employee else {} %}
-        {% set certifications_value = (employee.get('certifications', []) | join(', ')) if employee else '' %}
-        {% set skills_value = (employee.get('skills', []) | join(', ')) if employee else '' %}
 
         {% if error %}
             <div class="alert alert--danger" role="alert">{{ error }}</div>
@@ -320,12 +318,19 @@
                         <div class="form-row">
                             <div>
                                 <label for="role">Access Role</label>
-                                <select id="role" name="role">
-                                    <option value="itsm_technician" {% if not employee or access.get('role') == 'itsm_technician' %}selected{% endif %}>ITSM Technician</option>
-                                    <option value="hr_technician" {% if employee and access.get('role') == 'hr_technician' %}selected{% endif %}>HR Technician</option>
-                                    <option value="manager" {% if employee and access.get('role') == 'manager' %}selected{% endif %}>Manager</option>
-                                    <option value="admin" {% if employee and access.get('role') == 'admin' %}selected{% endif %}>Administrator</option>
+                                <select id="role" name="role" {% if role_locked %}disabled aria-describedby="role_help"{% endif %}>
+                                    {% if employee and not current_role %}
+                                    <option value="" selected>Not set</option>
+                                    {% endif %}
+                                    {% for role, label in role_labels.items() %}
+                                    {% if role in assignable_roles or role == current_role %}
+                                    <option value="{{ role }}" {% if role == current_role %}selected{% endif %}>{{ label }}</option>
+                                    {% endif %}
+                                    {% endfor %}
                                 </select>
+                                {% if role_locked %}
+                                <p id="role_help" class="text-muted text-muted--flush">You do not have permission to change this role.</p>
+                                {% endif %}
                             </div>
                             <div>
                                 <label for="assignment_queue">Assignment Queue</label>

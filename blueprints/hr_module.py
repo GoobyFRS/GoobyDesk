@@ -15,8 +15,17 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, current_app, flash, redirect, render_template, request, session, url_for
 
-from local_handlers.auth_decorators import ROLE_ADMIN, ROLE_HR_TECH, role_required
+from local_handlers.auth_decorators import (
+    ROLE_ADMIN,
+    ROLE_HR_TECH,
+    ROLE_ITSM_TECH,
+    ROLE_MANAGER,
+    get_current_roles,
+    resolve_employee_roles,
+    role_required,
+)
 from local_handlers.local_config_loader import load_core_config
+from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import hash_password, resolve_preferred_name
 from local_handlers.validation import is_valid_email, require_fields
 from storage.employee_store import EmployeeStore
@@ -29,6 +38,23 @@ HR_ROLE_MAP = {
     "manager": {"roles": ["manager"], "role": "manager"},
     "admin": {"roles": ["admin"], "role": "admin"},
 }
+
+# Access roles from least to most privileged, with their form labels.
+ACCESS_ROLE_LABELS = {
+    ROLE_ITSM_TECH: "ITSM Technician",
+    ROLE_HR_TECH: "HR Technician",
+    ROLE_MANAGER: "Manager",
+    ROLE_ADMIN: "Administrator",
+}
+# Access roles each role may grant or take away. Other roles may assign none.
+ASSIGNABLE_ROLES = {
+    ROLE_HR_TECH: (ROLE_ITSM_TECH, ROLE_HR_TECH),
+    ROLE_MANAGER: (ROLE_ITSM_TECH, ROLE_HR_TECH, ROLE_MANAGER),
+    ROLE_ADMIN: tuple(ACCESS_ROLE_LABELS),
+}
+
+class RoleAssignmentError(PermissionError):
+    """Raised when the current user may not assign or change an access role."""
 
 def _get_config():
     """Return loaded app config or fallback loader."""
@@ -113,6 +139,100 @@ def _map_hr_role_to_auth_payload(role: str) -> tuple[list[str], str]:
     if mapped is None:
         raise ValueError("Invalid access role selected.")
     return mapped["roles"], mapped["role"]
+
+def _get_assignable_roles() -> set[str]:
+    """Return the access roles the current user may assign."""
+    return {
+        assignable_role
+        for actor_role in get_current_roles()
+        for assignable_role in ASSIGNABLE_ROLES.get(actor_role, ())
+    }
+
+def _get_requested_role(form: dict) -> str:
+    """Return the normalized access role from a form, or an empty string."""
+    return (form.get("role") or "").strip().lower()
+
+def _require_assignable_role(requested_role: str, current_roles: list[str]) -> None:
+    """Check that the current user may set a role on an account.
+
+    Args:
+        requested_role: Role being assigned.
+        current_roles: Roles the account holds now; empty for a new account.
+
+    Raises:
+        ValueError: The requested role does not exist.
+        RoleAssignmentError: The requested or a current role is above the
+            current user's permitted level.
+    """
+    _map_hr_role_to_auth_payload(requested_role)
+    if not {requested_role, *current_roles} <= _get_assignable_roles():
+        logger.warning(
+            "HR MODULE - Access role assignment denied actor=%s requested_role=%s",
+            _pseudonymize_actor(session.get("technician")), requested_role)
+        raise RoleAssignmentError("You do not have permission to assign this access role.")
+
+def _get_access_roles(employee: dict, auth_record: dict | None) -> list[str]:
+    """Return an employee's roles; the auth record decides when it has any."""
+    auth_roles = resolve_employee_roles(auth_record) if auth_record else []
+    if auth_roles:
+        return auth_roles
+    hr_role = str(employee.get("access", {}).get("role") or "").strip().lower()
+    return [hr_role] if hr_role else []
+
+def _get_highest_role(access_roles: list[str]) -> str:
+    """Return the most privileged known role, or an empty string."""
+    known_roles = [role for role in ACCESS_ROLE_LABELS if role in access_roles]
+    return known_roles[-1] if known_roles else ""
+
+def _apply_role_change(employee: dict, auth_record: dict | None, form: dict) -> bool:
+    """Apply the form's access role to the HR and auth records in-place.
+
+    Args:
+        employee: HR record being edited.
+        auth_record: Matching login record, if the employee has one.
+        form: Submitted form values.
+
+    Returns:
+        True when the auth record was changed and must be saved.
+
+    Raises:
+        ValueError: The requested role does not exist.
+        RoleAssignmentError: The current user may not make this change.
+    """
+    requested_role = _get_requested_role(form)
+    current_roles = _get_access_roles(employee, auth_record)
+    if not requested_role or requested_role == _get_highest_role(current_roles):
+        return False
+
+    _require_assignable_role(requested_role, current_roles)
+    employee.setdefault("access", {})["role"] = requested_role
+    logger.warning(
+        "HR MODULE - Access role changed actor=%s target_employee_id=%s old_roles=%s new_role=%s",
+        _pseudonymize_actor(session.get("technician")), employee.get("employee_id"),
+        current_roles, requested_role)
+    if auth_record is None:
+        return False
+    auth_record["roles"], auth_record["role"] = _map_hr_role_to_auth_payload(requested_role)
+    auth_record["updated"] = _build_timestamp()
+    return True
+
+def _render_employee_form(employee: dict | None = None, error: str | None = None):
+    """Render the create/edit form with the access roles this user may assign."""
+    assignable_roles = _get_assignable_roles()
+    current_roles = []
+    if employee is not None:
+        auth_record = _find_auth_employee_by_uuid(_get_employee_store().load_all(), employee.get("uuid"))
+        current_roles = _get_access_roles(employee, auth_record)
+    return render_template(
+        "hr/submit_new.html",
+        employee=employee,
+        error=error,
+        role_labels=ACCESS_ROLE_LABELS,
+        assignable_roles=assignable_roles,
+        current_role=_get_highest_role(current_roles),
+        role_locked=not set(current_roles) <= assignable_roles,
+        loggedInTech=resolve_preferred_name(session.get("technician")),
+    )
 
 def _find_auth_employee_by_uuid(employees: list[dict], employee_uuid: str) -> dict | None:
     """Return the auth record that already points at this employee UUID."""
@@ -281,6 +401,24 @@ def _split_csv_values(value: str | None) -> list[str]:
         return []
     return [item.strip() for item in value.split(",") if item.strip()]
 
+def _get_certification_name(certification: dict | str) -> str:
+    """Return the display name of a certification stored as a string or object."""
+    if isinstance(certification, dict):
+        return str(certification.get("name") or "Unnamed certification")
+    return str(certification)
+
+def _merge_certifications(existing: list | None, names: list[str]) -> list:
+    """Return certifications for the submitted names, keeping stored objects.
+
+    The form only edits names, so details such as expiry dates are carried over
+    from the existing record.
+    """
+    existing_by_name = {
+        _get_certification_name(certification): certification
+        for certification in existing or []
+    }
+    return [existing_by_name.get(name, name) for name in names]
+
 def _build_contact_preferences(form: dict) -> dict:
     """Build the contact preference block for an employee record."""
     return {
@@ -329,7 +467,9 @@ def _update_employee_record(employee: dict, form: dict) -> None:
 
     minecraft["username"] = _clean_form_value(form, "minecraft_username")
     discord["username"] = _clean_form_value(form, "discord_username")
-    contact_preferences.update(_build_contact_preferences(form))
+    # The edit form does not show every field; keep stored values it did not send.
+    if "preferred_contact" in form:
+        contact_preferences.update(_build_contact_preferences(form))
     emergency_contact["name"] = _clean_form_value(form, "emergency_contact_name")
     emergency_contact["relationship"] = _clean_form_value(form, "emergency_contact_relationship")
     emergency_contact["phone"] = _clean_form_value(form, "emergency_contact_phone")
@@ -351,10 +491,16 @@ def _update_employee_record(employee: dict, form: dict) -> None:
     employment["pto_used_hours"] = _clean_form_value(form, "pto_used_hours") or 0
     employment["reports_to"] = _clean_form_value(form, "reports_to")
 
-    equity_notes = _clean_form_value(form, "equity")
-    employment["equity"] = {"notes": equity_notes} if equity_notes else {}
-    employee["certifications"] = _split_csv_values(_clean_form_value(form, "certifications_csv"))
-    employee["skills"] = _split_csv_values(_clean_form_value(form, "skills_csv"))
+    if "equity" in form:
+        equity_notes = _clean_form_value(form, "equity")
+        employment["equity"] = {"notes": equity_notes} if equity_notes else {}
+    if "certifications_csv" in form:
+        employee["certifications"] = _merge_certifications(
+            employee.get("certifications"),
+            _split_csv_values(_clean_form_value(form, "certifications_csv")),
+        )
+    if "skills_csv" in form:
+        employee["skills"] = _split_csv_values(_clean_form_value(form, "skills_csv"))
     employee["updated"] = now
     audit = employee.setdefault("audit", {})
     audit["last_modified"] = now
@@ -429,8 +575,9 @@ def build_hr_stats(employees: list[dict]) -> dict:
     active_employees = sum( 1 for emp in employees if emp.get("employment", {}).get("status") == "active" )
     locked_accounts = sum( 1 for emp in employees if emp.get("access", {}).get("account_locked"))
     expiring_certs = sum( 1 for emp in employees
-        for cert in emp.get("certifications", [])
-        if _is_cert_expiring(cert.get("expires"), CERT_EXPIRY_WARNING_DAYS))
+        for cert in emp.get("certifications") or []
+        # Certifications entered through the form are plain names without an expiry.
+        if isinstance(cert, dict) and _is_cert_expiring(cert.get("expires"), CERT_EXPIRY_WARNING_DAYS))
     return {
         "total_employees": len(employees),
         "active_employees": active_employees,
@@ -508,6 +655,12 @@ def employee_profile(uuid: str):
 @role_required(ROLE_HR_TECH)
 def edit_employee(uuid: str):
     """Render and process edits for an existing employee record."""
+    with request_transaction(_get_hr_store(), _get_employee_store()):
+        return _edit_employee(uuid)
+
+
+def _edit_employee(uuid: str):
+    """Render and process edits for an existing employee record."""
     store = _get_hr_store()
     employees = store.load_all()
     employee = _find_employee_by_uuid(employees, uuid)
@@ -515,19 +668,26 @@ def edit_employee(uuid: str):
         return render_template("errors/404.html"), 404
 
     if request.method == "GET":
-        return render_template(
-            "hr/submit_new.html",
-            employee=employee,
-            loggedInTech=resolve_preferred_name(session.get("technician")),
-        )
+        return _render_employee_form(employee)
 
     form = {key: value for key, value in request.form.items()}
     ok, _missing = require_fields(form, ["first_name", "last_name", "email"])
     if not ok or not is_valid_email(form.get("email")):
-            return render_template("hr/submit_new.html",employee=employee, error="First Name, Last Name, and a valid Email are required.",
-            loggedInTech=resolve_preferred_name(session.get("technician")),), 400
+        return _render_employee_form(employee, "First Name, Last Name, and a valid Email are required."), 400
+
+    auth_store = _get_employee_store()
+    auth_employees = auth_store.load_all()
+    auth_record = _find_auth_employee_by_uuid(auth_employees, employee["uuid"])
+    try:
+        auth_changed = _apply_role_change(employee, auth_record, form)
+    except RoleAssignmentError as exc:
+        return _render_employee_form(employee, str(exc)), 403
+    except ValueError as exc:
+        return _render_employee_form(employee, str(exc)), 400
 
     _update_employee_record(employee, form)
+    if auth_changed:
+        auth_store.save_all(auth_employees)
     store.save_all(employees)
     flash(f"Employee {employee.get('employee_id', uuid)} updated.", "success")
     return redirect(url_for("hr_module.employee_profile", uuid=employee["uuid"]))
@@ -536,6 +696,12 @@ def edit_employee(uuid: str):
 @hr_module_bp.route("/employee/<uuid>/delete", methods=["POST"])
 @role_required(ROLE_HR_TECH)
 def delete_employee(uuid: str):
+    """Delete an employee record and remove any matching auth record."""
+    with request_transaction(_get_hr_store(), _get_employee_store()):
+        return _delete_employee(uuid)
+
+
+def _delete_employee(uuid: str):
     """Delete an employee record and remove any matching auth record."""
     actor = resolve_preferred_name(session.get("technician"))
     store = _get_hr_store()
@@ -560,11 +726,18 @@ def delete_employee(uuid: str):
 @hr_module_bp.route("/employee/<uuid>/reset-password", methods=["POST"])
 @role_required(ROLE_ADMIN)
 def reset_employee_password(uuid: str):
+    """Admin action: reset an employee's password and show it once."""
+    with request_transaction(_get_hr_store(), _get_employee_store()):
+        return _reset_employee_password(uuid)
+
+
+def _reset_employee_password(uuid: str):
     """Admin action: reset an employee's password and return the new password once."""
     store = _get_employee_store()
     employees = store.load_all()
-    employee = next((emp for emp in employees if emp.get("uuid") == uuid), None)
-    if employee is None:
+    auth_record = _find_auth_employee_by_uuid(employees, uuid)
+    employee = _find_employee_by_uuid(load_hr_employees(), uuid)
+    if auth_record is None or employee is None:
         return render_template("errors/404.html"), 404
 
     # Generate a short-lived one-time password to show to the admin
@@ -572,11 +745,11 @@ def reset_employee_password(uuid: str):
     # Hash the password for storage
     hashed = hash_password(new_password)
 
-    # Update the employee record
-    employee["password_hash"] = hashed
-    if "tech_authcode" in employee:
-        del employee["tech_authcode"]
-    employee["password_reset_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    # Update the login record
+    auth_record["password_hash"] = hashed
+    if "tech_authcode" in auth_record:
+        del auth_record["tech_authcode"]
+    auth_record["password_reset_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     store.save_all(employees)
     actor = _pseudonymize_actor(resolve_preferred_name(session.get("technician")))
@@ -597,6 +770,12 @@ def reset_employee_password(uuid: str):
 @hr_module_bp.route("/employee/<uuid>/append_note", methods=["POST"])
 @role_required(ROLE_HR_TECH)
 def add_employee_note(uuid: str):
+    """Append a worknote to an employee record."""
+    with request_transaction(_get_hr_store()):
+        return _add_employee_note(uuid)
+
+
+def _add_employee_note(uuid: str):
     # Restrict: only HR technicians or Administrators may add HR notes.
     roles = session.get("roles", [])
     if not (ROLE_HR_TECH in roles or ROLE_ADMIN in roles):
@@ -632,18 +811,31 @@ def add_employee_note(uuid: str):
 @hr_module_bp.route("/employee/submit-new", methods=["GET", "POST"])
 @role_required(ROLE_HR_TECH)
 def new_employee():
+    """Render the creation form or create an employee."""
+    with request_transaction(_get_hr_store(), _get_employee_store()):
+        return _new_employee()
+
+
+def _new_employee():
     """Render form to create a new employee and handle submissions.
     GET: render the `hr/submit_new.html` form.
     POST: validate input, append record to HR store, redirect to profile.
     """
     if request.method == "GET":
-        return render_template("hr/submit_new.html")
+        return _render_employee_form()
 
     form = {key: value for key, value in request.form.items()}
     ok, _missing = require_fields(form, ["first_name", "last_name", "email"])
     if not ok or not is_valid_email(form.get("email")):
-        return render_template("hr/submit_new.html",
-            error="First Name, Last Name, and a valid Email are required.",), 400
+        return _render_employee_form(error="First Name, Last Name, and a valid Email are required."), 400
+
+    form["role"] = _get_requested_role(form) or ROLE_ITSM_TECH
+    try:
+        _require_assignable_role(form["role"], [])
+    except RoleAssignmentError as exc:
+        return _render_employee_form(error=str(exc)), 403
+    except ValueError as exc:
+        return _render_employee_form(error=str(exc)), 400
 
     create_login_access = request.form.get("create_login_access") == "on"
     auth_username_override = _clean_form_value(form, "auth_username")
@@ -673,7 +865,7 @@ def new_employee():
                 auth_employees,
                 auth_username_override,)
         except ValueError as exc:
-            return render_template("hr/submit_new.html", error=str(exc), loggedInTech=resolve_preferred_name(session.get("technician"))), 400
+            return _render_employee_form(error=str(exc)), 400
     else:
         new_record["access"]["login_enabled"] = False
         new_record["access"]["provisioning_status"] = "disabled"
@@ -693,7 +885,7 @@ def new_employee():
             logger.exception("HR MODULE - Login provisioning failed; rolling back HR record.")
             employees = [employee for employee in employees if employee.get("uuid") != new_record["uuid"]]
             hr_store.save_all(employees)
-            return render_template("hr/submit_new.html", error="Employee created, but login provisioning failed.", loggedInTech=resolve_preferred_name(session.get("technician"))), 500
+            return _render_employee_form(error="The employee was not created because login provisioning failed."), 500
 
     if temporary_password is not None:
         flash(f"Temporary password: {temporary_password}", "success")
