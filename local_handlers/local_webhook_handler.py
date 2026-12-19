@@ -2,6 +2,7 @@
 # Local module for Chat Platform webhook notifications.
 __all__ = [
     "notify_ticket_event",
+    "send_ticket_notifications",
     "send_webhook",
     "log_notification_results",
 ]
@@ -107,6 +108,18 @@ def notify_ticket_event(ticket_number: str, ticket_subject: str, ticket_status: 
         logging.debug("WEBHOOK HANDLER - ntfy disabled; skipping.")
 
     return results
+
+
+def send_ticket_notifications(ticket_number: str, ticket_subject: str, ticket_status: str) -> None:
+    """Notify every enabled service about a ticket and log the results.
+
+    Never raises, so a notification problem cannot fail the caller's request.
+    """
+    try:
+        results = notify_ticket_event(ticket_number, ticket_subject, ticket_status)
+        log_notification_results(ticket_number, results)
+    except Exception:
+        logging.exception("WEBHOOK HANDLER - Failed to send notifications for ticket %s", ticket_number)
 
 
 def log_notification_results(ticket_number: str, results: dict) -> None:
