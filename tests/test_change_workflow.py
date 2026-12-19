@@ -204,6 +204,42 @@ class ChangeWorkflowTests(unittest.TestCase):
         with self.assertRaises(ChangeAuthorizationError):
             self.service.approve(change_number, self_requestor)
 
+    def test_requestor_with_different_casing_cannot_self_approve(self) -> None:
+        change_number = self.add_change()
+        self.service.submit(change_number, self.requestor)
+        self.service.begin_review(change_number, self.manager)
+        self.service.store.changes.update(
+            change_number,
+            lambda record: {**record, "requestor_id": "Requestor"},
+        )
+        self_requestor = ChangeActor.create("requestor", ["manager"])
+
+        with self.assertRaises(ChangeAuthorizationError):
+            self.service.approve(change_number, self_requestor)
+
+    def test_case_variants_count_as_one_approver(self) -> None:
+        change_number = self.add_change(risk="high")
+        self.service.submit(change_number, self.requestor)
+        self.service.begin_review(change_number, self.manager)
+        upper_manager = ChangeActor.create("MANAGER", ["manager"])
+        self.service.approve(change_number, self.manager)
+
+        with self.assertRaises(ChangeTransitionError):
+            self.service.approve(change_number, upper_manager)
+
+        change = self.service.store.changes.get_by_change_number(change_number)
+        policy = self.service.store.policy.load()
+        self.service.store.approvals.append(
+            change_number,
+            "Manager",
+            "approved",
+            approver_roles=["manager"],
+            reason="",
+            policy_version=policy["policy_version"],
+            material_revision=change["material_revision"],
+        )
+        self.assertFalse(self.service.approvals_complete(change))
+
     def test_service_specific_policy_can_require_additional_role(self) -> None:
         policy = self.service.store.policy.load()
         policy["rules"].append(

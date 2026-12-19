@@ -35,6 +35,16 @@
             <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
         </div>
         <h2>Technician Login</h2>
+        {% with flashed_messages = get_flashed_messages() %}
+        {% if flashed_messages %}
+        <div class="field-error" role="alert">
+            {% for message in flashed_messages %}<p>{{ message }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+        {% if error %}
+        <p class="field-error" role="alert">{{ error }}</p>
+        {% endif %}
         <form method="post">
             <label for="username">Username:</label>
             <input type="text" id="username" name="tech_username_box" placeholder="Employee ID" minlength="2" maxlength="24" required>

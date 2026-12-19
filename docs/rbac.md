@@ -40,8 +40,12 @@ Because Admins and Managers bypass explicit role checks, they can access every m
 
 ## Session Fields
 
-- `session["technician"]` — logged-in username
+- `session["technician"]` — logged-in username, always the canonical `tech_username` from the stored auth record (login lookup is case-insensitive, so the casing typed at login is not stored). Change workflow actor comparisons and the "My Tickets" dashboard match usernames case-insensitively so older records with different casing still work.
 - `session["roles"]` — list of role strings for the current session
+
+### Login status check
+
+After the password is verified, login is refused (generic "Invalid credentials." and a warning log) when the auth record is locked or has `login_enabled: false`, or when the matching HR record (looked up by `uuid` in the configured `hr_file`) is access-locked, login-disabled, `terminated`, or has a `termination_date` that has passed. These are the same rules API keys use (`is_login_blocked()` in `local_handlers/api_key_auth.py`). An auth account with no HR record can still log in. Legacy passwords are not migrated for refused accounts.
 
 ## Notes for Contributors
 
