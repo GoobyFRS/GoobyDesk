@@ -32,7 +32,11 @@ from local_handlers.auth_decorators import (
     ROLE_ADMIN,
     role_required,
 )
-from storage.api_key_store import ApiKeyLimitError, ApiKeyStore
+from storage.api_key_store import (
+    DEFAULT_MAX_ACTIVE_KEYS,
+    ApiKeyLimitError,
+    ApiKeyStore,
+)
 from storage.employee_store import EmployeeStore
 
 
@@ -55,7 +59,31 @@ def _get_config() -> dict:
 def _get_api_key_store() -> ApiKeyStore:
     core_config = _get_config().get("core", {})
     file_path = core_config.get("api_keys_file", "./prod_data/api_keys.json")
-    return ApiKeyStore(file_path)
+    return ApiKeyStore(
+        file_path,
+        max_active_keys=_get_max_active_keys(core_config),
+    )
+
+
+def _get_max_active_keys(core_config: dict) -> int:
+    """Return the configured per-user active-key limit.
+
+    Accepts a positive integer or its quoted form. A missing setting uses the
+    default silently; any other value uses the default and logs a warning.
+    """
+    if "max_api_keys_per_user" not in core_config:
+        return DEFAULT_MAX_ACTIVE_KEYS
+    raw_value = core_config["max_api_keys_per_user"]
+    if isinstance(raw_value, str) and raw_value.strip().isascii():
+        raw_value = raw_value.strip()
+        raw_value = int(raw_value) if raw_value.isdigit() else raw_value
+    if isinstance(raw_value, int) and not isinstance(raw_value, bool) and raw_value > 0:
+        return raw_value
+    logger.warning(
+        "API KEY - invalid core.max_api_keys_per_user; using default=%d",
+        DEFAULT_MAX_ACTIVE_KEYS,
+    )
+    return DEFAULT_MAX_ACTIVE_KEYS
 
 
 def _get_employee_store() -> EmployeeStore:

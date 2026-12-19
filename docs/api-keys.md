@@ -72,10 +72,30 @@ a later implementation.
 API-key requests cannot create, rotate, or revoke keys. Those actions require an
 authenticated browser session and CSRF validation.
 
+## Configuration
+
+Set the per-user active-key limit in `configuration.yml`:
+
+```yaml
+core:
+  max_api_keys_per_user: 3
+```
+
+- **Default:** 3 when the setting is missing. Installs that relied on the old
+  fixed limit of 10 drop to 3 on upgrade.
+- **Valid values:** a positive integer, quoted or not (`5` or `"5"`).
+- **Invalid values:** zero, negative, boolean, or non-integer values use 3 and
+  log a warning. The app keeps running.
+- **Restart required:** changes apply after the app restarts.
+- **Users over the limit:** existing keys keep working and can be rotated or
+  revoked. Only creating new keys is blocked.
+- Expired keys and other users' keys do not count toward the limit.
+
 ## Lifecycle
 
-- **Create:** up to 10 active keys per user. Names must be unique among that
-  user's active keys.
+- **Create:** up to `core.max_api_keys_per_user` active keys per user
+  (default 3; see [Configuration](#configuration)). Names must be unique among
+  that user's active keys.
 - **Rotate:** atomically replaces one active key with a new key that has a
   90-day expiry. The old key is deleted and stops authenticating immediately.
   Missing, expired, or other-owner keys cannot be rotated.
