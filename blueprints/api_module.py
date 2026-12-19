@@ -70,6 +70,24 @@ def _tailscale_signature_is_valid(raw_body: bytes, header_value: str | None) -> 
     ).hexdigest()
     return hmac.compare_digest(provided_signature, expected_signature)
 
+def _bearer_secret_is_valid(environment_key: str) -> bool:
+    """Check the request's bearer token against a secret from the environment.
+
+    Args:
+        environment_key: Name of the environment variable holding the secret.
+
+    Returns:
+        True when the secret is configured and the request presents it.
+    """
+    expected_secret = os.getenv(environment_key, "").strip()
+    scheme, _, provided_secret = request.headers.get("Authorization", "").partition(" ")
+    if not expected_secret or scheme.lower() != "bearer":
+        return False
+    return hmac.compare_digest(
+        provided_secret.strip().encode("utf-8"),
+        expected_secret.encode("utf-8"),
+    )
+
 # Status Endpoint at /api/status
 @api_module_bp.route("/status", methods=["GET"])
 def api_status():
@@ -103,19 +121,16 @@ def tailscale_webhook():
         cfg = _get_config()
         requestor_email = cfg.get("email", {}).get("tailscale_notify_email")
         ticket_subject = "Tailscale Notification"
-        ticket_message = formatted_ts_webhook_body
+        ticket_body = formatted_ts_webhook_body
         ticket_impact = "Medium"
         ticket_urgency = "Medium"
         request_type = "Change"
-        ticket_store = _get_ticket_store()
-        ticket_number = ticket_store.next_ticket_number()
 
-        new_ticket = {
-            "ticket_number": ticket_number,
+        ticket_fields = {
             "requestor_name": requestor_name,
             "requestor_email": requestor_email,
             "ticket_subject": ticket_subject,
-            "ticket_message": ticket_message,
+            "ticket_body": ticket_body,
             "request_type": request_type,
             "ticket_impact": ticket_impact,
             "ticket_urgency": ticket_urgency,
@@ -124,7 +139,10 @@ def tailscale_webhook():
             "ticket_notes": []
         }
 
-        ticket_store.append(new_ticket)
+        new_ticket = _get_ticket_store().create(
+            lambda new_number: {"ticket_number": new_number, **ticket_fields}
+        )
+        ticket_number = new_ticket["ticket_number"]
         logger.info("API INGEST - Tailscale Notification created; ticket_number=%s", ticket_number)
 
         try:
@@ -148,14 +166,18 @@ def tailscale_webhook():
 def uptime_kuma_webhook():
     """Ingest Uptime Kuma webhooks and create tickets for DOWN/PENDING."""
     try:
+        if not _bearer_secret_is_valid("UPTIME_KUMA_WEBHOOK_KEY"):
+            logger.warning("API INGEST - Uptime Kuma webhook rejected: missing or invalid secret.")
+            return jsonify({"error": "Unauthorized"}), 401
+
         if not request.is_json:
             logger.warning("API INGEST - Uptime-Kuma webhook sent invalid content type.")
             return jsonify({"error": "Invalid content type"}), 400
         payload = request.json
-        logger.info("API INGEST - Uptime Kuma webhook received; source=%s", _opaque_id(payload.get("monitor", {}).get("name")))
-
-        heartbeat = payload.get("heartbeat", {})
-        monitor = payload.get("monitor", {})
+        # Uptime Kuma's "Test" button sends null for both objects.
+        heartbeat = payload.get("heartbeat") or {}
+        monitor = payload.get("monitor") or {}
+        logger.info("API INGEST - Uptime Kuma webhook received; source=%s", _opaque_id(monitor.get("name")))
 
         status = heartbeat.get("status")
         monitor_name = monitor.get("name", "Unknown Monitor")
@@ -185,16 +207,13 @@ def uptime_kuma_webhook():
             request_type = "Incident"
 
         # Keep full payload in ticket body only; do not log it directly.
-        ticket_message = json.dumps(payload, indent=4)
-        ticket_store = _get_ticket_store()
-        ticket_number = ticket_store.next_ticket_number()
+        ticket_body = json.dumps(payload, indent=4)
 
-        new_ticket = {
-            "ticket_number": ticket_number,
+        ticket_fields = {
             "requestor_name": "Uptime Kuma",
             "requestor_email": "noreply@uptimekuma.example.org",
             "ticket_subject": ticket_subject,
-            "ticket_message": ticket_message,
+            "ticket_body": ticket_body,
             "request_type": request_type,
             "ticket_impact": ticket_impact,
             "ticket_urgency": ticket_urgency,
@@ -203,7 +222,10 @@ def uptime_kuma_webhook():
             "ticket_notes": []
         }
 
-        ticket_store.append(new_ticket)
+        new_ticket = _get_ticket_store().create(
+            lambda new_number: {"ticket_number": new_number, **ticket_fields}
+        )
+        ticket_number = new_ticket["ticket_number"]
 
         logger.info("API INGEST - Uptime-Kuma Notification %s created (status=%s)", ticket_number, status_text)
 
@@ -232,7 +254,7 @@ new_ticket = {
             "requestor_name": "GoobyDDNS",
             "requestor_email": "noreply@goobyddns.example.org",
             "ticket_subject": ticket_subject,
-            "ticket_message": ticket_message,
+            "ticket_body": ticket_body,
             "request_type": request_type,
             "ticket_impact": Low,
             "ticket_urgency": Low,
@@ -252,6 +274,10 @@ def librenms_webhook():
         an "ignored" status for untracked states, or 400/500 on failure.
     """
     try:
+        if not _bearer_secret_is_valid("LIBRENMS_WEBHOOK_KEY"):
+            logger.warning("API INGEST - LibreNMS webhook rejected: missing or invalid secret.")
+            return jsonify({"error": "Unauthorized"}), 401
+
         if not request.is_json:
             logger.warning("API INGEST - LibreNMS webhook sent invalid content type.")
             return jsonify({"error": "Invalid content type"}), 400
@@ -277,16 +303,13 @@ def librenms_webhook():
             ticket_impact, ticket_urgency = "High", "High"
         ticket_subject = f"LibreNMS Alert - {hostname}: {title}"
         # Keep full payload in ticket body only; do not log it directly.
-        ticket_message = json.dumps(payload, indent=4)
-        ticket_store = _get_ticket_store()
-        ticket_number = ticket_store.next_ticket_number()
+        ticket_body = json.dumps(payload, indent=4)
 
-        new_ticket = {
-            "ticket_number": ticket_number,
+        ticket_fields = {
             "requestor_name": "LibreNMS",
             "requestor_email": _get_config().get("email", {}).get("librenms_notify_email"),
             "ticket_subject": ticket_subject,
-            "ticket_message": ticket_message,
+            "ticket_body": ticket_body,
             "request_type": "Incident",
             "ticket_impact": ticket_impact,
             "ticket_urgency": ticket_urgency,
@@ -295,7 +318,10 @@ def librenms_webhook():
             "ticket_notes": []
         }
 
-        ticket_store.append(new_ticket)
+        new_ticket = _get_ticket_store().create(
+            lambda new_number: {"ticket_number": new_number, **ticket_fields}
+        )
+        ticket_number = new_ticket["ticket_number"]
 
         logger.info("API INGEST - LibreNMS Notification %s created (severity=%s)", ticket_number, severity or 'unknown')
 

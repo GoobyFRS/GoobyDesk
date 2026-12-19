@@ -415,13 +415,15 @@ class ApiBlueprintTests(BlueprintRouteTests):
         self._write_json(ticket_file, [])
         self.app.config["LOADED_CONFIG"] = {"core": {"tickets_file": ticket_file}}
 
-        response = self.client.post(
-            "/api/uptime-kuma",
-            json={
-                "monitor": {"name": "Primary Web", "url": "https://example.com"},
-                "heartbeat": {"status": 0, "msg": "Service is down"},
-            },
-        )
+        with patch.dict(os.environ, {"UPTIME_KUMA_WEBHOOK_KEY": "kuma-secret"}):
+            response = self.client.post(
+                "/api/uptime-kuma",
+                headers={"Authorization": "Bearer kuma-secret"},
+                json={
+                    "monitor": {"name": "Primary Web", "url": "https://example.com"},
+                    "heartbeat": {"status": 0, "msg": "Service is down"},
+                },
+            )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["status"], "success")

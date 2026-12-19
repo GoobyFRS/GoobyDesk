@@ -922,6 +922,12 @@ a:hover {
     line-height: 1.6;
 }
 
+/* Keep line breaks, e.g. in webhook alert payloads. */
+.ticket-body-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* Three-column record view for profiles */
 .three-col-record {
     display: grid;

@@ -33,7 +33,7 @@
             <p><strong>Impact:</strong> {{ ticket.ticket_impact }}</p>
             <p><strong>Urgency:</strong> {{ ticket.ticket_urgency }}</p>
             <p><strong>Assigned To:</strong> {{ ticket.assigned_to or "Unassigned" }}</p>
-            <p><strong>Ticket Body:</strong> {{ticket.ticket_body}}</p>
+            <p><strong>Ticket Body:</strong> <span class="ticket-body-text">{{ ticket.ticket_body }}</span></p>
         </div>
 
         <h2>Work Notes</h2>
