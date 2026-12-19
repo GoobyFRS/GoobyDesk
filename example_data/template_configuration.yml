@@ -41,3 +41,8 @@ webhooks:
   teams365:
     enabled: false
     webhook_url: ""
+  ntfy:
+    enabled: false
+    server_url: "https://ntfy.sh" # Server address only, without the topic
+    topic: ""             # Pick a name that is hard to guess. Optional access token: NTFY_ACCESS_TOKEN in .env
+    priority: 3           # 1 (min) to 5 (max)

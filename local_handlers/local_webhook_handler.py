@@ -7,11 +7,19 @@ __all__ = [
 ]
 
 import logging
+import os
+import re
+from urllib.parse import urlsplit
 
 import requests
 from flask import current_app
 
 from local_handlers.local_config_loader import load_core_config
+
+NTFY_DEFAULT_SERVER = "https://ntfy.sh"
+NTFY_DEFAULT_PRIORITY = 3
+NTFY_TOPIC_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+NTFY_MAX_MESSAGE_LENGTH = 1000  # ntfy turns messages over 4096 bytes into attachments.
 
 
 def _get_app_config():
@@ -93,6 +101,11 @@ def notify_ticket_event(ticket_number: str, ticket_subject: str, ticket_status: 
     else:
         logging.debug("WEBHOOK HANDLER - Teams365 disabled; skipping.")
 
+    if is_enabled("ntfy"):
+        results["ntfy"] = send_ntfy_notification(ticket_number, ticket_subject, ticket_status)
+    else:
+        logging.debug("WEBHOOK HANDLER - ntfy disabled; skipping.")
+
     return results
 
 
@@ -135,8 +148,20 @@ def log_notification_results(ticket_number: str, results: dict) -> None:
         )
 
 
-def send_webhook(url, payload, service_name):
-    """Send an HTTP POST payload to an enabled chat webhook."""
+def send_webhook(url, payload, service_name, headers=None, allow_redirects=True):
+    """Send an HTTP POST payload to an enabled chat webhook.
+
+    Args:
+        url: Destination URL.
+        payload: JSON-serializable request body.
+        service_name: Service label, which is also its configuration key.
+        headers: Optional extra request headers.
+        allow_redirects: Follow redirects when True; otherwise a redirect is
+            a delivery failure.
+
+    Returns:
+        True when the service accepted the request; otherwise False.
+    """
     enabled_service_key = service_name.lower()
 
     if not is_enabled(enabled_service_key):
@@ -148,8 +173,17 @@ def send_webhook(url, payload, service_name):
         return False
 
     try:
-        response = requests.post(url, json=payload, timeout=5)
+        response = requests.post(
+            url,
+            json=payload,
+            headers=headers,
+            timeout=5,
+            allow_redirects=allow_redirects,
+        )
         response.raise_for_status()
+        if not allow_redirects and response.is_redirect:
+            logging.error(f"WEBHOOK HANDLER - {service_name} redirected the request; check its configured URL.")
+            return False
         logging.info(f"WEBHOOK HANDLER - Successfully sent notification to {service_name}.")
         return True
 
@@ -247,3 +281,77 @@ def send_teams365_notification(ticket_number, ticket_subject, ticket_status):
     }
 
     return send_webhook(teams_url, payload, "Teams365")
+
+
+def _get_ntfy_settings() -> tuple[str, str, int] | None:
+    """Return the validated ntfy server URL, topic, and priority.
+
+    Problems are logged without their values, since a topic name works like a
+    password on a public server.
+
+    Returns:
+        The settings, or None when the configuration is invalid.
+    """
+    config = _get_service_config("ntfy")
+    server_url = str(config.get("server_url") or NTFY_DEFAULT_SERVER).strip()
+    topic = str(config.get("topic") or "").strip()
+    priority = config.get("priority", NTFY_DEFAULT_PRIORITY)
+
+    if not _is_server_root_url(server_url):
+        logging.error("WEBHOOK HANDLER - ntfy server_url must be an http(s) server address without the topic.")
+        return None
+    if not NTFY_TOPIC_PATTERN.fullmatch(topic):
+        logging.error("WEBHOOK HANDLER - ntfy topic must be 1-64 letters, numbers, underscores, or hyphens.")
+        return None
+    if type(priority) is not int or not 1 <= priority <= 5:
+        logging.error("WEBHOOK HANDLER - ntfy priority must be a whole number from 1 to 5.")
+        return None
+    return server_url, topic, priority
+
+
+def _is_server_root_url(url: str) -> bool:
+    """Return whether a URL is a plain http(s) server address."""
+    try:
+        parts = urlsplit(url)
+        has_valid_host = bool(parts.hostname) and parts.port != 0
+    except ValueError:
+        return False
+    return (
+        parts.scheme in ("http", "https")
+        and has_valid_host
+        and parts.username is None
+        and parts.path in ("", "/")
+        and not parts.query
+        and not parts.fragment
+    )
+
+
+def send_ntfy_notification(ticket_number: str, ticket_subject: str, ticket_status: str) -> bool:
+    """Send an ntfy ticket notification.
+
+    Returns:
+        True when ntfy accepted the message; otherwise False.
+    """
+    settings = _get_ntfy_settings()
+    if settings is None:
+        return False
+    server_url, topic, priority = settings
+
+    headers = {}
+    access_token = os.getenv("NTFY_ACCESS_TOKEN", "").strip()
+    if access_token:
+        if not re.fullmatch(r"[!-~]+", access_token):
+            logging.error("WEBHOOK HANDLER - NTFY_ACCESS_TOKEN contains invalid characters.")
+            return False
+        headers["Authorization"] = f"Bearer {access_token}"
+
+    is_new_ticket = ticket_status.lower() == "open"
+    message = f"Subject: {ticket_subject}" if is_new_ticket else f"Status: {ticket_status}"
+    payload = {
+        "topic": topic,
+        "title": f"New Ticket: {ticket_number}" if is_new_ticket else f"Ticket updated: {ticket_number}",
+        "message": message[:NTFY_MAX_MESSAGE_LENGTH],
+        "priority": priority,
+    }
+    # A followed redirect would turn the POST into a GET and look like success.
+    return send_webhook(server_url, payload, "ntfy", headers=headers, allow_redirects=False)

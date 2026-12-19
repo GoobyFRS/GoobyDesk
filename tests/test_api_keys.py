@@ -7,7 +7,9 @@ import os
 import re
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from app import app
 from local_handlers.api_key_auth import generate_api_key
@@ -17,7 +19,7 @@ from local_handlers.auth_decorators import (
     resolve_employee_roles,
     roles_satisfy,
 )
-from storage.api_key_store import ApiKeyStore
+from storage.api_key_store import MAX_ACTIVE_KEYS, ApiKeyLimitError, ApiKeyStore
 
 
 class ApiKeyTests(unittest.TestCase):
@@ -471,6 +473,67 @@ class ApiKeyTests(unittest.TestCase):
             overflow.get_data(as_text=True),
         )
         self.assertEqual(len(self._read_json(self.api_key_file)), 10)
+
+    def _create_while_another_request_adds(self, competing_name: str, name: str):
+        """Submit a create request while another one adds a key mid-request."""
+        self._set_session()
+        self.client.get("/account/api-keys")
+        with self.client.session_transaction() as session:
+            csrf_token = session["api_key_csrf_token"]
+
+        def add_competing_key() -> tuple[str, str, str]:
+            self._create_key(name=competing_name)
+            return generate_api_key()
+
+        with patch("blueprints.api_keys_module.generate_api_key", side_effect=add_competing_key):
+            return self.client.post(
+                "/account/api-keys",
+                data={"name": name, "expiry_days": "90", "csrf_token": csrf_token},
+            )
+
+    def test_simultaneous_create_cannot_exceed_limit(self) -> None:
+        for index in range(MAX_ACTIVE_KEYS - 1):
+            self._create_key(name=f"Key {index}")
+        response = self._create_while_another_request_adds("Competing", "Overflow")
+
+        self.assertEqual(response.status_code, 400)
+        names = [record["name"] for record in self._read_json(self.api_key_file)]
+        self.assertEqual(len(names), MAX_ACTIVE_KEYS)
+        self.assertNotIn("Overflow", names)
+
+    def test_simultaneous_create_cannot_duplicate_name(self) -> None:
+        response = self._create_while_another_request_adds("Backup", "backup")
+
+        self.assertEqual(response.status_code, 400)
+        names = [record["name"] for record in self._read_json(self.api_key_file)]
+        self.assertEqual(names, ["Backup"])
+
+    def test_threads_cannot_exceed_owner_limits(self) -> None:
+        def try_to_add(name: str) -> bool:
+            _, record = self._build_record(name=name)
+            try:
+                return ApiKeyStore(self.api_key_file).add(record)
+            except ApiKeyLimitError:
+                return False
+
+        names = [f"Key {index}" for index in range(15)] * 2
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            results = list(executor.map(try_to_add, names))
+
+        stored_names = [record["name"] for record in self._read_json(self.api_key_file)]
+        self.assertEqual(results.count(True), MAX_ACTIVE_KEYS)
+        self.assertEqual(len(stored_names), MAX_ACTIVE_KEYS)
+        self.assertEqual(len(set(stored_names)), MAX_ACTIVE_KEYS)
+
+    def test_limits_ignore_expired_keys_and_other_owners(self) -> None:
+        _, expired = self._build_record(expires_at="2020-01-01T00:00:00Z")
+        others = [
+            {**self._build_record(name=f"Other {index}")[1], "employee_uuid": "employee-uuid-2"}
+            for index in range(MAX_ACTIVE_KEYS)
+        ]
+        self._write_json(self.api_key_file, [expired, *others])
+        _, record = self._build_record(name="Test key")
+        self.assertTrue(self.key_store.add(record))
 
     def test_role_helpers_preserve_session_role_semantics(self) -> None:
         employee = {"roles": ["itsm_technician"], "role": "itsm_technician"}
