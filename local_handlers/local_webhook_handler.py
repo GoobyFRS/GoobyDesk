@@ -13,9 +13,8 @@ import re
 from urllib.parse import urlsplit
 
 import requests
-from flask import current_app
 
-from local_handlers.local_config_loader import load_core_config
+from local_handlers.local_config_loader import get_loaded_config
 
 NTFY_DEFAULT_SERVER = "https://ntfy.sh"
 NTFY_DEFAULT_PRIORITY = 3
@@ -25,9 +24,7 @@ NTFY_MAX_MESSAGE_LENGTH = 1000  # ntfy turns messages over 4096 bytes into attac
 
 def _get_app_config():
     """Return the loaded application configuration."""
-    config = current_app.config.get("LOADED_CONFIG")
-    if config is None:
-        config = load_core_config()
+    config = get_loaded_config()
     return config if isinstance(config, dict) else {}
 
 
