@@ -59,7 +59,6 @@ TICKETS_FILE = core_yaml_config["core"]["tickets_file"]
 EMPLOYEE_FILE = core_yaml_config["core"]["employee_auth_file"]
 LOG_LEVEL = core_yaml_config.get("logging", {}).get("level", "INFO")
 LOG_FILE = core_yaml_config.get("logging", {}).get("file")
-EMAIL_ENABLED = core_yaml_config["email"]["enabled"]
 EMAIL_ACCOUNT = core_yaml_config["email"]["account"]
 IMAP_SERVER = core_yaml_config["email"]["imap_server"]
 SMTP_SERVER = core_yaml_config["email"]["smtp_server"]
@@ -257,12 +256,8 @@ def _verify_turnstile(expected_action):
         flash("CAPTCHA verification failed. Please try again.", "danger")
     return verified
 
-# Background email inbox monitoring process (see local_email_handler.start_email_monitor).
-if EMAIL_ENABLED is True:
-    logging.info("Starting background email monitoring thread...")
-    local_email_handler.start_email_monitor(app)
-else:
-    logging.info("EMAIL_ENABLED is set to false. Skipping...")
+# Background email inbox monitoring process (see local_email_handler.start_email_monitor_if_enabled).
+local_email_handler.start_email_monitor_if_enabled(app)
 
 @app.route("/", methods=["GET", "POST"])
 def home():
@@ -295,35 +290,13 @@ def home():
             flash("An error occurred while submitting your ticket. Please try again later.", "danger")
             return redirect(url_for("home"))
 
-        # Side-effects: email and webhooks — failures should not block user flow
-        if EMAIL_ENABLED:
-            try:
-                email_body = render_template("new-ticket-email.html", ticket=new_ticket)
-                local_email_handler.send_email(
-                    new_ticket.get("requestor_email"),
-                    f"{ticket_number} - {new_ticket.get('ticket_subject')}",
-                    email_body,
-                    html=True,)
-                logging.info("Confirmation email for %s sent.", ticket_number)
-            except Exception as e:
-                logging.error("Failed to send confirmation email for %s", ticket_number)
-                logging.debug("Email send exception for %s: %s", ticket_number, str(e))
-        else:
-            logging.debug("EMAIL_ENABLED is false. Skipping email for %s.", ticket_number)
-
-        try:
-            webhook_results = local_webhook_handler.notify_ticket_event(
-                ticket_number,
-                new_ticket.get("ticket_subject"),
-                "Open",
-            )
-            local_webhook_handler.log_notification_results(ticket_number, webhook_results)
-        except Exception:
-            logging.error("Failed to send webhook notifications for %s", ticket_number)
-            logging.debug(
-                "Webhook notification handler raised an unexpected exception for %s",
-                ticket_number,
-            )
+        # Side-effects: email and webhooks never block the user flow.
+        local_email_handler.send_ticket_confirmation(new_ticket)
+        local_webhook_handler.send_ticket_notifications(
+            ticket_number,
+            new_ticket.get("ticket_subject"),
+            "Open",
+        )
 
         flash(f"Ticket {ticket_number} has been submitted successfully!", "success")
         return redirect(url_for("home"))

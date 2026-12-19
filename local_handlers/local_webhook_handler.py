@@ -2,6 +2,7 @@
 # Local module for Chat Platform webhook notifications.
 __all__ = [
     "notify_ticket_event",
+    "send_ticket_notifications",
     "send_webhook",
     "log_notification_results",
 ]
@@ -12,9 +13,8 @@ import re
 from urllib.parse import urlsplit
 
 import requests
-from flask import current_app
 
-from local_handlers.local_config_loader import load_core_config
+from local_handlers.local_config_loader import get_loaded_config
 
 NTFY_DEFAULT_SERVER = "https://ntfy.sh"
 NTFY_DEFAULT_PRIORITY = 3
@@ -24,9 +24,7 @@ NTFY_MAX_MESSAGE_LENGTH = 1000  # ntfy turns messages over 4096 bytes into attac
 
 def _get_app_config():
     """Return the loaded application configuration."""
-    config = current_app.config.get("LOADED_CONFIG")
-    if config is None:
-        config = load_core_config()
+    config = get_loaded_config()
     return config if isinstance(config, dict) else {}
 
 
@@ -107,6 +105,18 @@ def notify_ticket_event(ticket_number: str, ticket_subject: str, ticket_status: 
         logging.debug("WEBHOOK HANDLER - ntfy disabled; skipping.")
 
     return results
+
+
+def send_ticket_notifications(ticket_number: str, ticket_subject: str, ticket_status: str) -> None:
+    """Notify every enabled service about a ticket and log the results.
+
+    Never raises, so a notification problem cannot fail the caller's request.
+    """
+    try:
+        results = notify_ticket_event(ticket_number, ticket_subject, ticket_status)
+        log_notification_results(ticket_number, results)
+    except Exception:
+        logging.exception("WEBHOOK HANDLER - Failed to send notifications for ticket %s", ticket_number)
 
 
 def log_notification_results(ticket_number: str, results: dict) -> None:

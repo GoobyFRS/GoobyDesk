@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from app import app
 from local_handlers import local_email_handler
+from storage.ticket_store import TicketStore
 
 TICKET_NUMBER = "TKT-2026-0001"
 
@@ -27,8 +28,11 @@ def build_raw_message(subject, body="Thanks, that fixed it.", sender="Sam <sam@e
 class FakeImapServer:
     """Minimal stand-in for imaplib.IMAP4_SSL tracking seen flags."""
 
-    def __init__(self, messages):
+    def __init__(self, messages, failing_fetch=(), failing_store=(), on_call=None):
         self.messages = messages
+        self.failing_fetch = set(failing_fetch)
+        self.failing_store = set(failing_store)
+        self.on_call = on_call
         self.seen = set()
         self.logged_out = False
         self.fetch_commands = []
@@ -45,9 +49,17 @@ class FakeImapServer:
 
     def fetch(self, message_id, command):
         self.fetch_commands.append(command)
+        if self.on_call:
+            self.on_call()
+        if message_id in self.failing_fetch:
+            return "NO", [b"fetch failed"]
         return "OK", [(b"1 (BODY[] {1}", self.messages[message_id]), b")"]
 
     def store(self, message_id, _action, _flag):
+        if self.on_call:
+            self.on_call()
+        if message_id in self.failing_store:
+            raise OSError("store failed")
         self.seen.add(message_id)
         return "OK", [b""]
 
@@ -156,7 +168,7 @@ class EmailReplyTests(unittest.TestCase):
 
     def test_save_failure_leaves_message_unseen(self):
         server = FakeImapServer({b"1": build_raw_message(f"Re: {TICKET_NUMBER}")})
-        with patch.object(local_email_handler.TicketStore, "update", side_effect=OSError("disk full")):
+        with patch.object(local_email_handler.TicketStore, "save_all", side_effect=OSError("disk full")):
             self.poll_from_plain_thread(server)
 
         self.assertNotIn(b"1", server.seen)
@@ -194,6 +206,130 @@ class EmailReplyTests(unittest.TestCase):
 
         self.assertEqual(self.read_tickets(), before)
         self.assertEqual(server.seen, {b"1", b"2"})
+
+    def reply_messages(self, count, ticket_number=TICKET_NUMBER):
+        """Return `count` reply messages keyed b"1".."count", bodies "Reply 1".."""
+        return {
+            str(index).encode(): build_raw_message(f"Re: {ticket_number}", body=f"Reply {index}")
+            for index in range(1, count + 1)
+        }
+
+    def test_several_replies_cause_one_file_write(self):
+        server = FakeImapServer(self.reply_messages(3))
+        with patch.object(
+            local_email_handler.TicketStore, "save_all", autospec=True,
+            side_effect=local_email_handler.TicketStore.save_all,
+        ) as save_all:
+            self.poll_from_plain_thread(server)
+
+        self.assertEqual(save_all.call_count, 1)
+        self.assertEqual(server.seen, {b"1", b"2", b"3"})
+
+    def test_replies_to_same_ticket_are_all_kept_in_mailbox_order(self):
+        self.poll_from_plain_thread(FakeImapServer(self.reply_messages(3)))
+
+        notes = [note["note"] for note in self.read_tickets()[0]["ticket_worknotes"]]
+        self.assertEqual(len(notes), 3)
+        for index, note in enumerate(notes, start=1):
+            self.assertIn(f"Reply {index}", note)
+
+    def test_replies_to_different_tickets_use_one_write(self):
+        self.write_tickets([
+            {"ticket_number": TICKET_NUMBER, "ticket_subject": "A", "ticket_status": "Open"},
+            {"ticket_number": "TKT-2026-0002", "ticket_subject": "B", "ticket_status": "Open"},
+        ])
+        server = FakeImapServer({
+            b"1": build_raw_message(f"Re: {TICKET_NUMBER}", body="First"),
+            b"2": build_raw_message("Re: TKT-2026-0002", body="Second"),
+            b"3": build_raw_message("Re: TKT-2026-0002", body="Third"),
+        })
+        self.poll_from_plain_thread(server)
+
+        tickets = self.read_tickets()
+        self.assertEqual([note["note"].strip() for note in tickets[0]["ticket_worknotes"]], ["First"])
+        self.assertEqual([note["note"].strip() for note in tickets[1]["ticket_worknotes"]], ["Second", "Third"])
+
+    def test_save_failure_leaves_every_reply_message_unseen(self):
+        messages = self.reply_messages(3)
+        messages[b"4"] = build_raw_message("No ticket id here")
+        server = FakeImapServer(messages)
+        with patch.object(local_email_handler.TicketStore, "save_all", side_effect=OSError("disk full")):
+            self.poll_from_plain_thread(server)
+
+        self.assertEqual(server.seen, {b"4"})
+        self.assertNotIn("ticket_worknotes", self.read_tickets()[0])
+        self.assertTrue(server.logged_out)
+
+    def test_next_poll_retries_after_save_failure(self):
+        server = FakeImapServer(self.reply_messages(2))
+        with patch.object(local_email_handler.TicketStore, "save_all", side_effect=OSError("disk full")):
+            self.poll_from_plain_thread(server)
+        self.poll_from_plain_thread(server)
+
+        self.assertEqual(len(self.read_tickets()[0]["ticket_worknotes"]), 2)
+        self.assertEqual(server.seen, {b"1", b"2"})
+
+    def test_failed_fetch_stays_unseen_and_others_are_saved(self):
+        server = FakeImapServer(self.reply_messages(3), failing_fetch={b"2"})
+        self.poll_from_plain_thread(server)
+
+        notes = [note["note"] for note in self.read_tickets()[0]["ticket_worknotes"]]
+        self.assertEqual(len(notes), 2)
+        self.assertEqual(server.seen, {b"1", b"3"})
+
+    def test_failure_marking_one_message_seen_does_not_stop_others(self):
+        server = FakeImapServer(self.reply_messages(3), failing_store={b"1"})
+        self.poll_from_plain_thread(server)
+
+        self.assertEqual(len(self.read_tickets()[0]["ticket_worknotes"]), 3)
+        self.assertEqual(server.seen, {b"2", b"3"})
+
+    def test_storage_lock_is_not_held_during_imap_calls(self):
+        lock = TicketStore(self.ticket_file).transaction()
+        depths = []
+        server = FakeImapServer(self.reply_messages(2), on_call=lambda: depths.append(lock._depth))
+        self.poll_from_plain_thread(server)
+
+        self.assertGreaterEqual(len(depths), 4)
+        self.assertEqual(set(depths), {0})
+        self.assertEqual(len(self.read_tickets()[0]["ticket_worknotes"]), 2)
+
+    def test_monitor_starts_only_when_enabled_is_exactly_true(self):
+        for enabled, expected_starts in ((True, 1), (False, 0), ("true", 0), (None, 0)):
+            app.config["LOADED_CONFIG"] = {"core": {"tickets_file": self.ticket_file}, "email": {"enabled": enabled}}
+            with patch.object(local_email_handler, "start_email_monitor") as start_monitor:
+                local_email_handler.start_email_monitor_if_enabled(app)
+            self.assertEqual(start_monitor.call_count, expected_starts, enabled)
+
+    def test_no_write_when_nothing_matches(self):
+        server = FakeImapServer({b"1": build_raw_message("Re: TKT-2026-9999")})
+        with patch.object(local_email_handler.TicketStore, "save_all") as save_all:
+            self.poll_from_plain_thread(server)
+
+        save_all.assert_not_called()
+        self.assertEqual(server.seen, {b"1"})
+
+    def test_lost_connection_saves_nothing_and_next_poll_imports_once(self):
+        messages = self.reply_messages(3)
+        for failure in (local_email_handler.imaplib.IMAP4.abort("gone"), TimeoutError("timed out")):
+            with self.subTest(failure=type(failure).__name__):
+                self.write_tickets([{"ticket_number": TICKET_NUMBER}])
+                server = FakeImapServer(messages)
+                real_fetch = server.fetch
+
+                def drop_on_second_message(message_id, command):
+                    if message_id == b"2":
+                        raise failure
+                    return real_fetch(message_id, command)
+
+                server.fetch = drop_on_second_message
+                self.poll_from_plain_thread(server)
+                self.assertNotIn("ticket_worknotes", self.read_tickets()[0])
+                self.assertEqual(server.seen, set())
+
+                server.fetch = real_fetch
+                self.poll_from_plain_thread(server)
+                self.assertEqual(len(self.read_tickets()[0]["ticket_worknotes"]), 3)
 
 
 if __name__ == "__main__":

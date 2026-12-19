@@ -8,6 +8,8 @@ import hashlib
 import hmac
 from unittest.mock import patch
 
+from flask import render_template
+
 import blueprints.api_module as api_module
 import blueprints.appid_module as appid_module
 import blueprints.changes_module as changes_module
@@ -113,16 +115,84 @@ class BlueprintRouteTests(unittest.TestCase):
 
     def test_appid_blueprint_has_standard_route_schema(self):
         """The AppID blueprint should expose the same CRUD-style route layout used across modules."""
-        self.assertTrue(hasattr(appid_module, "appid_dashboard"))
-        self.assertTrue(hasattr(appid_module, "submit_new"))
-        self.assertTrue(hasattr(appid_module, "view_appid"))
-        self.assertTrue(hasattr(appid_module, "edit_appid"))
-        self.assertTrue(hasattr(appid_module, "delete_appid"))
-        self.assertTrue(hasattr(appid_module, "export_appids"))
-        self.assertTrue(hasattr(appid_module, "import_appids"))
-        self.assertTrue(hasattr(appid_module, "search_appids"))
-        self.assertTrue(hasattr(appid_module, "bulk_update_appids"))
-        self.assertIn("/appid/", str(self.app.url_map))
+        expected_routes = {
+            "appid_module.appid_dashboard": ("/appid/", {"GET"}),
+            "appid_module.submit_new": ("/appid/submit-new", {"GET", "POST"}),
+            "appid_module.view_appid": ("/appid/<appid_uuid>", {"GET"}),
+            "appid_module.edit_appid": ("/appid/<appid_uuid>/edit", {"GET", "POST"}),
+            "appid_module.delete_appid": ("/appid/<appid_uuid>/delete", {"POST"}),
+            "appid_module.export_appids": ("/appid/export", {"GET"}),
+            "appid_module.import_appids": ("/appid/import", {"GET", "POST"}),
+            "appid_module.search_appids": ("/appid/search", {"GET"}),
+            "appid_module.bulk_update_appids": ("/appid/bulk-update", {"POST"}),
+        }
+        rules_by_endpoint = {
+            rule.endpoint: rule
+            for rule in self.app.url_map.iter_rules()
+            if rule.endpoint.startswith("appid_module.")
+        }
+
+        self.assertEqual(set(rules_by_endpoint), set(expected_routes))
+        for endpoint, (url_rule, methods) in expected_routes.items():
+            rule = rules_by_endpoint[endpoint]
+            self.assertEqual(rule.rule, url_rule)
+            self.assertEqual(rule.methods - {"HEAD", "OPTIONS"}, methods)
+
+
+class AppIdPlaceholderTests(BlueprintRouteTests):
+    """Validate the AppID placeholder routes."""
+
+    def test_appid_placeholder_routes_render_under_construction(self):
+        """Every AppID placeholder route renders the page for technicians."""
+        placeholder_requests = [
+            ("get", "/appid/submit-new"),
+            ("post", "/appid/submit-new"),
+            ("get", "/appid/APP-1"),
+            ("get", "/appid/APP-1/edit"),
+            ("post", "/appid/APP-1/edit"),
+            ("post", "/appid/APP-1/delete"),
+            ("get", "/appid/export"),
+            ("get", "/appid/import"),
+            ("post", "/appid/import"),
+            ("get", "/appid/search"),
+            ("post", "/appid/bulk-update"),
+        ]
+        self._set_auth_session()
+        with self.app.test_request_context():
+            expected_page = render_template("under_construction.html")
+
+        for method, url in placeholder_requests:
+            with self.subTest(method=method, url=url):
+                response = getattr(self.client, method)(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_data(as_text=True), expected_page)
+
+    def test_appid_placeholder_routes_reject_wrong_methods(self):
+        """Placeholder routes keep their original method restrictions."""
+        self._set_auth_session()
+
+        self.assertEqual(self.client.post("/appid/export").status_code, 405)
+        self.assertEqual(self.client.get("/appid/APP-1/delete").status_code, 405)
+
+    def test_appid_placeholder_routes_redirect_anonymous_users(self):
+        """Unauthenticated users are sent to the login page."""
+        for method, url in [("get", "/appid/submit-new"), ("get", "/appid/APP-1"),
+                            ("post", "/appid/APP-1/delete"), ("get", "/appid/export"),
+                            ("get", "/appid/search"), ("post", "/appid/bulk-update")]:
+            with self.subTest(method=method, url=url):
+                response = getattr(self.client, method)(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/login", response.headers["Location"])
+
+    def test_appid_placeholder_routes_forbid_wrong_role(self):
+        """Authenticated users without the technician role get a 403."""
+        self._set_auth_session(roles=["employee"])
+
+        for method, url in [("get", "/appid/submit-new"), ("get", "/appid/APP-1/edit"),
+                            ("post", "/appid/APP-1/delete"), ("get", "/appid/import"),
+                            ("get", "/appid/search"), ("post", "/appid/bulk-update")]:
+            with self.subTest(method=method, url=url):
+                self.assertEqual(getattr(self.client, method)(url).status_code, 403)
 
 
 class FormActionConsistencyTests(BlueprintRouteTests):
@@ -265,8 +335,7 @@ class ApiBlueprintTests(BlueprintRouteTests):
         }
 
         with patch.dict(os.environ, {"TAILSCALE_WEBHOOK_KEY": secret}), patch(
-            "blueprints.api_module.local_webhook_handler.notify_ticket_event",
-            return_value=[],
+            "blueprints.api_module.send_ticket_notifications",
         ):
             response = self.client.post(
                 "/api/tailscale",
@@ -431,6 +500,145 @@ class ApiBlueprintTests(BlueprintRouteTests):
             tickets = json.load(handle)
         self.assertEqual(len(tickets), 1)
         self.assertIn("Uptime Kuma Alert - Primary Web", tickets[0]["ticket_subject"])
+
+
+    def _post_and_load_ticket(self, url, headers, payload=None, data=None):
+        """Post a webhook request and return (response, stored tickets)."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        request_kwargs = {"json": payload} if payload is not None else {
+            "data": data, "content_type": "application/json"}
+        with patch("blueprints.api_module.send_ticket_notifications") as notify:
+            response = self.client.post(url, headers=headers, **request_kwargs)
+        with open(ticket_file, "r", encoding="utf-8") as handle:
+            tickets = json.load(handle)
+        return response, tickets, notify
+
+    def test_uptime_kuma_webhook_stores_expected_ticket_fields(self):
+        """Uptime Kuma DOWN and PENDING alerts store the documented fields and notify."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {"core": {"tickets_file": ticket_file}}
+        payload = {"monitor": {"name": "Primary Web"}, "heartbeat": {"status": 2}}
+
+        with patch.dict(os.environ, {"UPTIME_KUMA_WEBHOOK_KEY": "kuma-secret"}):
+            response, tickets, notify = self._post_and_load_ticket(
+                "/api/uptime-kuma", {"Authorization": "Bearer kuma-secret"}, payload
+            )
+
+        self.assertEqual(response.get_json(), {"status": "success", "ticket": tickets[0]["ticket_number"]})
+        ticket = tickets[0]
+        self.assertEqual(ticket["requestor_name"], "Uptime Kuma")
+        self.assertEqual(ticket["requestor_email"], "noreply@uptimekuma.example.org")
+        self.assertEqual(ticket["ticket_subject"], "Uptime Kuma Alert - Primary Web is PENDING")
+        self.assertEqual(json.loads(ticket["ticket_body"]), payload)
+        self.assertTrue(ticket["ticket_body"].startswith(("{\n    ", "[\n    ")))
+        self.assertEqual(
+            (ticket["request_type"], ticket["ticket_impact"], ticket["ticket_urgency"]),
+            ("Incident", "Medium", "Medium"),
+        )
+        self.assertEqual((ticket["ticket_status"], ticket["ticket_notes"]), ("Open", []))
+        self.assertRegex(ticket["submission_date"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+        notify.assert_called_once_with(ticket["ticket_number"], ticket["ticket_subject"], "Open")
+
+    def test_uptime_kuma_down_is_high_and_up_is_ignored(self):
+        """DOWN is High/High; UP creates no ticket and sends no notification."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {"core": {"tickets_file": ticket_file}}
+        headers = {"Authorization": "Bearer kuma-secret"}
+
+        with patch.dict(os.environ, {"UPTIME_KUMA_WEBHOOK_KEY": "kuma-secret"}):
+            ignored, _, ignored_notify = self._post_and_load_ticket(
+                "/api/uptime-kuma", headers, {"monitor": {"name": "A"}, "heartbeat": {"status": 1}}
+            )
+            down, tickets, _ = self._post_and_load_ticket(
+                "/api/uptime-kuma", headers, {"monitor": {"name": "A"}, "heartbeat": {"status": 0}}
+            )
+
+        self.assertEqual(ignored.get_json(), {"status": "ignored", "reason": "status UP not tracked"})
+        ignored_notify.assert_not_called()
+        self.assertEqual(len(tickets), 1)
+        self.assertEqual((tickets[0]["ticket_impact"], tickets[0]["ticket_urgency"]), ("High", "High"))
+        self.assertEqual(down.status_code, 200)
+
+    def test_librenms_webhook_stores_expected_ticket_fields(self):
+        """A LibreNMS trigger stores the documented fields; recovery is ignored."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"librenms_notify_email": "nms@example.org"},
+        }
+        headers = {"Authorization": "Bearer nms-secret"}
+        payload = {"state": 1, "hostname": "core-sw", "title": "Port down", "severity": "Critical"}
+
+        with patch.dict(os.environ, {"LIBRENMS_WEBHOOK_KEY": "nms-secret"}):
+            response, tickets, notify = self._post_and_load_ticket("/api/librenms", headers, payload)
+            recovery = self.client.post("/api/librenms", headers=headers, json={"state": 0})
+
+        ticket = tickets[0]
+        self.assertEqual(response.get_json(), {"status": "success", "ticket": ticket["ticket_number"]})
+        self.assertEqual(ticket["requestor_name"], "LibreNMS")
+        self.assertEqual(ticket["requestor_email"], "nms@example.org")
+        self.assertEqual(ticket["ticket_subject"], "LibreNMS Alert - core-sw: Port down")
+        self.assertEqual(json.loads(ticket["ticket_body"]), payload)
+        self.assertTrue(ticket["ticket_body"].startswith(("{\n    ", "[\n    ")))
+        self.assertEqual(
+            (ticket["request_type"], ticket["ticket_impact"], ticket["ticket_urgency"]),
+            ("Incident", "High", "High"),
+        )
+        self.assertEqual((ticket["ticket_status"], ticket["ticket_notes"]), ("Open", []))
+        notify.assert_called_once_with(ticket["ticket_number"], ticket["ticket_subject"], "Open")
+        self.assertEqual(recovery.get_json(), {"status": "ignored", "reason": "state 0 not tracked"})
+
+    def test_librenms_non_critical_severity_is_medium(self):
+        """Non-critical LibreNMS alerts use Medium impact and urgency."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {"core": {"tickets_file": ticket_file}}
+
+        with patch.dict(os.environ, {"LIBRENMS_WEBHOOK_KEY": "nms-secret"}):
+            _, tickets, _ = self._post_and_load_ticket(
+                "/api/librenms", {"Authorization": "Bearer nms-secret"},
+                {"state": 1, "hostname": "edge", "severity": "warning"},
+            )
+
+        self.assertEqual(tickets[0]["ticket_subject"], "LibreNMS Alert - edge: LibreNMS Alert")
+        self.assertIsNone(tickets[0]["requestor_email"])
+        self.assertEqual((tickets[0]["ticket_impact"], tickets[0]["ticket_urgency"]), ("Medium", "Medium"))
+
+    def test_tailscale_webhook_stores_expected_ticket_fields(self):
+        """A signed Tailscale webhook stores the documented fields and notifies."""
+        ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
+        secret = "test-tailscale-webhook-secret"
+        payload = [{"type": "test", "message": "Webhook test"}]
+        raw_body = json.dumps(payload).encode("utf-8")
+        self._write_json(ticket_file, [])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {"tickets_file": ticket_file},
+            "email": {"tailscale_notify_email": "tailscale@example.org"},
+        }
+
+        with patch.dict(os.environ, {"TAILSCALE_WEBHOOK_KEY": secret}):
+            response, tickets, notify = self._post_and_load_ticket(
+                "/api/tailscale",
+                {"Tailscale-Webhook-Signature": self._tailscale_signature(raw_body, secret)},
+                data=raw_body,
+            )
+
+        ticket = tickets[0]
+        self.assertEqual(response.get_json(), {"status": "success", "ticket": ticket["ticket_number"]})
+        self.assertEqual(ticket["requestor_name"], "Tailscale")
+        self.assertEqual(ticket["requestor_email"], "tailscale@example.org")
+        self.assertEqual(ticket["ticket_subject"], "Tailscale Notification")
+        self.assertEqual(json.loads(ticket["ticket_body"]), payload)
+        self.assertTrue(ticket["ticket_body"].startswith(("{\n    ", "[\n    ")))
+        self.assertEqual(
+            (ticket["request_type"], ticket["ticket_impact"], ticket["ticket_urgency"]),
+            ("Change", "Medium", "Medium"),
+        )
+        self.assertEqual((ticket["ticket_status"], ticket["ticket_notes"]), ("Open", []))
+        notify.assert_called_once_with(ticket["ticket_number"], "Tailscale Notification", "Open")
 
 
 class ChangesBlueprintTests(BlueprintRouteTests):
