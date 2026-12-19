@@ -24,7 +24,7 @@ from blueprints.crm_module import crm_module_bp
 from blueprints.serviceid_module import serviceid_module_bp
 from blueprints.appid_module import appid_module_bp
 from blueprints.media_request_module import media_request_module_bp
-from blueprints.api_keys_module import api_keys_module_bp
+from blueprints.tech_profiles_module import tech_profiles_bp
 from blueprints.api_v1_module import api_v1_module_bp
 from local_handlers.api_key_auth import api_key_required, get_api_principal, is_login_blocked
 from storage.employee_store import EmployeeStore
@@ -141,7 +141,7 @@ app.register_blueprint(crm_module_bp)
 app.register_blueprint(serviceid_module_bp)
 app.register_blueprint(appid_module_bp)
 app.register_blueprint(media_request_module_bp)
-app.register_blueprint(api_keys_module_bp)
+app.register_blueprint(tech_profiles_bp)
 app.register_blueprint(api_v1_module_bp)
 
 # Security Headers for all responses.

@@ -28,6 +28,8 @@ ROTATION_ATTEMPTS = 8
 RACE_ROUNDS = 20
 PROCESS_JOIN_SECONDS = 60
 RACE_KEY_LIMIT = 10
+PROFILE_URL = "/profile/employee-uuid-1"
+KEYS_URL = f"{PROFILE_URL}/api-keys"
 
 
 def build_key_record(name: str, owner: str = "employee-uuid-1") -> dict:
@@ -345,46 +347,43 @@ class ApiKeyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["roles"], ["admin"])
 
-    def test_api_keys_link_is_in_main_navigation_not_queue_navigation(self) -> None:
+    def test_footer_name_links_to_profile_and_api_keys_link_is_gone(self) -> None:
         self._set_session()
-        dashboard_response = self.client.get("/itsm/")
-        self.assertEqual(dashboard_response.status_code, 200)
-        dashboard_body = dashboard_response.get_data(as_text=True)
-        self.assertIn("Reports</a> | <a", dashboard_body)
-        self.assertIn("API Keys</a>", dashboard_body)
-
-        queue_response = self.client.get("/itsm/queue/support")
-        self.assertEqual(queue_response.status_code, 200)
-        queue_body = queue_response.get_data(as_text=True)
+        for path in ("/itsm/", "/itsm/queue/support"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            body = response.get_data(as_text=True)
+            self.assertIn('Logged In as: <a href="/profile">', body)
+            self.assertNotIn("API Keys", body)
+            self.assertNotIn("/account/api-keys", body)
+        queue_body = self.client.get("/itsm/queue/support").get_data(as_text=True)
         queue_navigation = queue_body.split("<nav class=\"queue-links\">", 1)[1].split(
             "</nav>",
             1,
         )[0]
         self.assertNotIn("API Keys", queue_navigation)
-        self.assertIn("Reports</a> | <a", queue_body)
-        self.assertIn("API Keys</a>", queue_body)
 
     def test_management_create_requires_session_and_csrf(self) -> None:
         unauthorized = self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             data={"name": "MCP", "expiry_days": "90"},
         )
         self.assertEqual(unauthorized.status_code, 302)
 
         self._set_session()
-        page = self.client.get("/account/api-keys")
+        page = self.client.get(PROFILE_URL)
         self.assertEqual(page.status_code, 200)
         with self.client.session_transaction() as session:
-            csrf_token = session["api_key_csrf_token"]
+            csrf_token = session["profile_csrf_token"]
 
         missing_csrf = self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             data={"name": "MCP", "expiry_days": "90"},
         )
         self.assertEqual(missing_csrf.status_code, 403)
 
         created = self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             data={
                 "name": "MCP",
                 "expiry_days": "90",
@@ -414,7 +413,7 @@ class ApiKeyTests(unittest.TestCase):
     def test_api_key_cannot_manage_keys(self) -> None:
         plaintext, _record = self._create_key()
         response = self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             headers={"Authorization": f"Bearer {plaintext}"},
             data={"name": "MCP", "expiry_days": "90"},
         )
@@ -424,12 +423,12 @@ class ApiKeyTests(unittest.TestCase):
         old_plaintext, record = self._create_key(name="Rotate me")
         key_id = record["key_id"]
         self._set_session()
-        self.client.get("/account/api-keys")
+        self.client.get(PROFILE_URL)
         with self.client.session_transaction() as session:
-            csrf_token = session["api_key_csrf_token"]
+            csrf_token = session["profile_csrf_token"]
 
         rotated = self.client.post(
-            f"/account/api-keys/{key_id}/rotate",
+            f"{KEYS_URL}/{key_id}/rotate",
             data={"csrf_token": csrf_token},
         )
         self.assertEqual(rotated.status_code, 200)
@@ -454,7 +453,7 @@ class ApiKeyTests(unittest.TestCase):
         self.assertEqual(new_response.status_code, 200)
 
         revoked = self.client.post(
-            f"/account/api-keys/{records[0]['key_id']}/revoke",
+            f"{KEYS_URL}/{records[0]['key_id']}/revoke",
             data={"csrf_token": csrf_token},
         )
         self.assertEqual(revoked.status_code, 302)
@@ -501,12 +500,12 @@ class ApiKeyTests(unittest.TestCase):
     def test_active_key_limit_and_duplicate_names_are_enforced(self) -> None:
         self._create_key(name="First")
         self._set_session()
-        self.client.get("/account/api-keys")
+        self.client.get(PROFILE_URL)
         with self.client.session_transaction() as session:
-            csrf_token = session["api_key_csrf_token"]
+            csrf_token = session["profile_csrf_token"]
 
         duplicate = self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             data={"name": "first", "expiry_days": "90", "csrf_token": csrf_token},
         )
         self.assertEqual(duplicate.status_code, 400)
@@ -518,7 +517,7 @@ class ApiKeyTests(unittest.TestCase):
         for index in range(DEFAULT_MAX_ACTIVE_KEYS - 1):
             self._create_key(name=f"Key {index}")
         overflow = self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             data={"name": "Overflow", "expiry_days": "90", "csrf_token": csrf_token},
         )
         self.assertEqual(overflow.status_code, 400)
@@ -531,27 +530,27 @@ class ApiKeyTests(unittest.TestCase):
     def _create_while_another_request_adds(self, competing_name: str, name: str):
         """Submit a create request while another one adds a key mid-request."""
         self._set_session()
-        self.client.get("/account/api-keys")
+        self.client.get(PROFILE_URL)
         with self.client.session_transaction() as session:
-            csrf_token = session["api_key_csrf_token"]
+            csrf_token = session["profile_csrf_token"]
 
         def add_competing_key() -> tuple[str, str, str]:
             self._create_key(name=competing_name)
             return generate_api_key()
 
-        with patch("blueprints.api_keys_module.generate_api_key", side_effect=add_competing_key):
+        with patch("blueprints.tech_profiles_module.generate_api_key", side_effect=add_competing_key):
             return self.client.post(
-                "/account/api-keys",
+                KEYS_URL,
                 data={"name": name, "expiry_days": "90", "csrf_token": csrf_token},
             )
 
     def _post_create(self, name: str):
         self._set_session()
-        self.client.get("/account/api-keys")
+        self.client.get(PROFILE_URL)
         with self.client.session_transaction() as session:
-            csrf_token = session["api_key_csrf_token"]
+            csrf_token = session["profile_csrf_token"]
         return self.client.post(
-            "/account/api-keys",
+            KEYS_URL,
             data={"name": name, "expiry_days": "90", "csrf_token": csrf_token},
         )
 
@@ -613,15 +612,15 @@ class ApiKeyTests(unittest.TestCase):
         )
         self.assertEqual(self._post_create("Overflow").status_code, 400)
         with self.client.session_transaction() as session:
-            csrf_token = session["api_key_csrf_token"]
+            csrf_token = session["profile_csrf_token"]
         rotated = self.client.post(
-            f"/account/api-keys/{first['key_id']}/rotate",
+            f"{KEYS_URL}/{first['key_id']}/rotate",
             data={"csrf_token": csrf_token},
         )
         self.assertEqual(rotated.status_code, 200)
         _, second = records[1]
         revoked = self.client.post(
-            f"/account/api-keys/{second['key_id']}/revoke",
+            f"{KEYS_URL}/{second['key_id']}/revoke",
             data={"csrf_token": csrf_token},
         )
         self.assertEqual(revoked.status_code, 302)

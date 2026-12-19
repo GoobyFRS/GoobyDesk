@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <title>Profile - GoobyDesk</title>
+</head>
+<body>
+    <main class="container">
+        <div class="logo">
+            <img src="{{ url_for('static', filename='img/logo_white.webp') }}" alt="GoobyDesk Logo">
+        </div>
+        <h2>{{ profile_name }}</h2>
+        <p class="text-muted">
+            {{ profile_username }}{% if profile_roles %} | Roles: {{ profile_roles | join(', ') }}{% endif %}
+        </p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="flash-messages">
+                {% for category, message in messages %}
+                <div class="flash {{ category }}">{{ message }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        {% endwith %}
+
+        {% if error %}
+        <div class="card">
+            <div class="card-body">
+                <p class="text-danger">{{ error }}</p>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if new_api_key %}
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Save this API key once</h3>
+            </div>
+            <div class="card-body">
+                <p><strong>{{ new_api_key_name }}</strong></p>
+                <input
+                    type="text"
+                    value="{{ new_api_key }}"
+                    readonly
+                    aria-label="One-time API key"
+                >
+                <p class="text-muted">This secret will not be shown again.</p>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">API Keys</h3>
+            </div>
+            <div class="card-body">
+                {% if is_owner %}
+                <form method="post" action="{{ url_for('tech_profiles.create_api_key', uuid=profile_uuid) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label for="api-key-name">Name</label>
+                    <input
+                        id="api-key-name"
+                        name="name"
+                        type="text"
+                        minlength="3"
+                        maxlength="64"
+                        pattern="[A-Za-z0-9 ._-]{3,64}"
+                        required
+                    >
+                    <label for="api-key-expiry">Expiry</label>
+                    <select id="api-key-expiry" name="expiry_days">
+                        <option value="30">30 days</option>
+                        <option value="90" selected>90 days</option>
+                        <option value="365">365 days</option>
+                    </select>
+                    <button type="submit" class="submit-btn">Create Key</button>
+                </form>
+                {% endif %}
+
+                {% if api_keys %}
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Key ID</th>
+                                <th>Created</th>
+                                <th>Expires</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for api_key in api_keys %}
+                            <tr>
+                                <td>{{ api_key.name }}</td>
+                                <td>{{ api_key.key_id }}</td>
+                                <td>{{ api_key.created_at }}</td>
+                                <td>{{ api_key.expires_at }}</td>
+                                <td>
+                                    {% if is_owner %}
+                                    <form
+                                        method="post"
+                                        action="{{ url_for('tech_profiles.rotate_api_key', uuid=profile_uuid, key_id=api_key.key_id) }}"
+                                        class="inline-form"
+                                    >
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                        <button type="submit" class="submit-btn">Rotate</button>
+                                    </form>
+                                    {% endif %}
+                                    <form
+                                        method="post"
+                                        action="{{ url_for('tech_profiles.revoke_api_key', uuid=profile_uuid, key_id=api_key.key_id) }}"
+                                        class="inline-form"
+                                    >
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                        <button type="submit" class="submit-btn">Revoke</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted">No API keys.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if is_owner %}
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Change Password</h3>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('tech_profiles.change_password', uuid=profile_uuid) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <label for="current-password">Current password</label>
+                    <input
+                        id="current-password"
+                        name="current_password"
+                        type="password"
+                        autocomplete="current-password"
+                        required
+                    >
+                    <label for="new-password">New password (12 to 48 characters)</label>
+                    <input
+                        id="new-password"
+                        name="new_password"
+                        type="password"
+                        autocomplete="new-password"
+                        minlength="12"
+                        maxlength="48"
+                        required
+                    >
+                    <label for="confirm-password">Confirm new password</label>
+                    <input
+                        id="confirm-password"
+                        name="confirm_password"
+                        type="password"
+                        autocomplete="new-password"
+                        minlength="12"
+                        maxlength="48"
+                        required
+                    >
+                    <button type="submit" class="submit-btn">Change Password</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+
+        <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ loggedInTech }}</a> |
+            <br>
+            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> | <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> | <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> | <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> | <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> | <a href="{{ url_for('reports_module.reports_home') }}">Reports</a>
+        </p>
+    </main>
+</body>
+</html>

@@ -25,17 +25,21 @@ check.
 | POST | `/api/uptime-kuma` | Process Uptime Kuma alerts and create tickets for tracked states. | Bearer secret (`UPTIME_KUMA_WEBHOOK_KEY`) |
 | POST | `/api/librenms` | Process LibreNMS alert webhooks and create tickets for new alerts. | Bearer secret (`LIBRENMS_WEBHOOK_KEY`) |
 
-### API Keys
+### Technician Profiles
 
-These management routes use a browser session. API-key bearer authorization is
-rejected for key management; POST actions also validate CSRF tokens.
+Profile routes use a browser session. API-key bearer authorization is rejected;
+POST actions also validate CSRF tokens. Every request rechecks the signed-in
+account's live status and roles. A non-admin requesting another user's profile
+gets 404.
 
 | Method | Path | Purpose | Access |
 | --- | --- | --- | --- |
-| GET | `/account/api-keys` | View API keys available to the signed-in user. | Signed-in user; role required |
-| POST | `/account/api-keys` | Create an API key. | Signed-in user; role and CSRF required |
-| POST | `/account/api-keys/<key_id>/rotate` | Rotate an API key. | Signed-in user; role and CSRF required |
-| POST | `/account/api-keys/<key_id>/revoke` | Revoke an API key. | Signed-in user; role and CSRF required |
+| GET | `/profile` | Redirect to the signed-in user's own profile. | Signed-in user |
+| GET | `/profile/<uuid>` | View a profile with its API keys and password form. | Profile owner or admin |
+| POST | `/profile/<uuid>/password` | Change the owner's password. | Profile owner only; CSRF required |
+| POST | `/profile/<uuid>/api-keys` | Create an API key. | Profile owner only; CSRF required |
+| POST | `/profile/<uuid>/api-keys/<key_id>/rotate` | Rotate an API key. | Profile owner only; CSRF required |
+| POST | `/profile/<uuid>/api-keys/<key_id>/revoke` | Revoke an API key. | Profile owner or admin; CSRF required |
 
 ### Read-Only API v1
 

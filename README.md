@@ -2,7 +2,7 @@
 
 The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Families, and One Man MSPs.
 
-**Current Version:**  v1.1.34
+**Current Version:**  v1.1.35
 
 **Revision Date:** 2026.12.19
 

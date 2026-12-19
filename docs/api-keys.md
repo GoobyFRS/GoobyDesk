@@ -6,7 +6,11 @@ session authentication.
 
 ## Create and Manage Keys
 
-Sign in to GoobyDesk, open **API Keys**, and create a key. Names must be unique
+Sign in to GoobyDesk, click your name in the footer to open your profile
+(`/profile/<uuid>`), and create a key there. Administrators can view and revoke
+another user's keys through the **Login Profile & API Keys** link on that
+employee's HR profile; only the owner can create or rotate keys. Profile
+management rechecks the account's live status and roles on every request. Names must be unique
 among that user's active keys. Available expiry periods are 30, 90, or 365 days.
 The default expiry is 90 days.
 
