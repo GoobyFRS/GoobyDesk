@@ -9,8 +9,8 @@ import os
 from datetime import datetime
 from flask import Blueprint, request, jsonify
 
-import local_handlers.local_webhook_handler as local_webhook_handler
-from flask import current_app
+from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.local_webhook_handler import send_ticket_notifications
 from storage.ticket_store import TicketStore
 
 api_module_bp = Blueprint('api_module', __name__, url_prefix='/api')
@@ -24,18 +24,54 @@ def _opaque_id(value: str, prefix: str = "id") -> str:
     short_hash = hashlib.sha256((str(value) + salt).encode()).hexdigest()[:8]
     return f"{prefix}_{short_hash}"
 
-def _get_config():
-    """Return loaded app config or fallback loader."""
-    cfg = current_app.config.get("LOADED_CONFIG")
-    if cfg is None:
-        from local_handlers.local_config_loader import load_core_config
-        cfg = load_core_config()
-    return cfg
-
 def _get_ticket_store():
     """Return a TicketStore instance from loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return TicketStore(cfg["core"]["tickets_file"])
+
+def _create_webhook_ticket(
+    requestor_name: str,
+    requestor_email: str | None,
+    ticket_subject: str,
+    ticket_body: str,
+    request_type: str,
+    ticket_impact: str,
+    ticket_urgency: str,
+) -> str:
+    """Create an Open ticket from a webhook payload and send notifications.
+
+    The ticket number is assigned under the storage lock by TicketStore.create.
+
+    Args:
+        requestor_name: Name of the integration raising the ticket.
+        requestor_email: Contact email stored on the ticket.
+        ticket_subject: Ticket subject line.
+        ticket_body: Ticket body text (the formatted payload).
+        request_type: Ticket request type.
+        ticket_impact: Ticket impact level.
+        ticket_urgency: Ticket urgency level.
+
+    Returns:
+        The new ticket number.
+    """
+    ticket_fields = {
+        "requestor_name": requestor_name,
+        "requestor_email": requestor_email,
+        "ticket_subject": ticket_subject,
+        "ticket_body": ticket_body,
+        "request_type": request_type,
+        "ticket_impact": ticket_impact,
+        "ticket_urgency": ticket_urgency,
+        "ticket_status": "Open",
+        "submission_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "ticket_notes": [],
+    }
+    new_ticket = _get_ticket_store().create(
+        lambda new_number: {"ticket_number": new_number, **ticket_fields}
+    )
+    ticket_number = new_ticket["ticket_number"]
+    send_ticket_notifications(ticket_number, ticket_subject, "Open")
+    return ticket_number
 
 def _tailscale_signature_is_valid(raw_body: bytes, header_value: str | None) -> bool:
     """Verify a Tailscale webhook HMAC-SHA256 signature.
@@ -115,45 +151,16 @@ def tailscale_webhook():
             return jsonify({"error": "Empty payload"}), 400
 
         # Avoid logging raw webhook payloads; keep full body only in ticket message.
-        formatted_ts_webhook_body = json.dumps(payload, indent=4)
-
-        requestor_name = "Tailscale"
-        cfg = _get_config()
-        requestor_email = cfg.get("email", {}).get("tailscale_notify_email")
-        ticket_subject = "Tailscale Notification"
-        ticket_body = formatted_ts_webhook_body
-        ticket_impact = "Medium"
-        ticket_urgency = "Medium"
-        request_type = "Change"
-
-        ticket_fields = {
-            "requestor_name": requestor_name,
-            "requestor_email": requestor_email,
-            "ticket_subject": ticket_subject,
-            "ticket_body": ticket_body,
-            "request_type": request_type,
-            "ticket_impact": ticket_impact,
-            "ticket_urgency": ticket_urgency,
-            "ticket_status": "Open",
-            "submission_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "ticket_notes": []
-        }
-
-        new_ticket = _get_ticket_store().create(
-            lambda new_number: {"ticket_number": new_number, **ticket_fields}
+        ticket_number = _create_webhook_ticket(
+            requestor_name="Tailscale",
+            requestor_email=get_loaded_config().get("email", {}).get("tailscale_notify_email"),
+            ticket_subject="Tailscale Notification",
+            ticket_body=json.dumps(payload, indent=4),
+            request_type="Change",
+            ticket_impact="Medium",
+            ticket_urgency="Medium",
         )
-        ticket_number = new_ticket["ticket_number"]
         logger.info("API INGEST - Tailscale Notification created; ticket_number=%s", ticket_number)
-
-        try:
-            notification_results = local_webhook_handler.notify_ticket_event(
-                ticket_number=ticket_number,
-                ticket_status="Open",
-                ticket_subject=ticket_subject
-                )
-            local_webhook_handler.log_notification_results(ticket_number, notification_results)
-        except Exception:
-            logger.exception("API INGEST - Failed to send ticket status notifications for %s", ticket_number)
 
         return jsonify({"status": "success", "ticket": ticket_number}), 200
 
@@ -181,8 +188,6 @@ def uptime_kuma_webhook():
 
         status = heartbeat.get("status")
         monitor_name = monitor.get("name", "Unknown Monitor")
-        monitor_url = monitor.get("url", "Unknown URL")
-        message = heartbeat.get("msg", payload.get("msg", "No message"))
 
         status_text = {
             0: "DOWN",
@@ -207,37 +212,17 @@ def uptime_kuma_webhook():
             request_type = "Incident"
 
         # Keep full payload in ticket body only; do not log it directly.
-        ticket_body = json.dumps(payload, indent=4)
-
-        ticket_fields = {
-            "requestor_name": "Uptime Kuma",
-            "requestor_email": "noreply@uptimekuma.example.org",
-            "ticket_subject": ticket_subject,
-            "ticket_body": ticket_body,
-            "request_type": request_type,
-            "ticket_impact": ticket_impact,
-            "ticket_urgency": ticket_urgency,
-            "ticket_status": "Open",
-            "submission_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "ticket_notes": []
-        }
-
-        new_ticket = _get_ticket_store().create(
-            lambda new_number: {"ticket_number": new_number, **ticket_fields}
+        ticket_number = _create_webhook_ticket(
+            requestor_name="Uptime Kuma",
+            requestor_email="noreply@uptimekuma.example.org",
+            ticket_subject=ticket_subject,
+            ticket_body=json.dumps(payload, indent=4),
+            request_type=request_type,
+            ticket_impact=ticket_impact,
+            ticket_urgency=ticket_urgency,
         )
-        ticket_number = new_ticket["ticket_number"]
 
         logger.info("API INGEST - Uptime-Kuma Notification %s created (status=%s)", ticket_number, status_text)
-
-        try:
-            notification_results = local_webhook_handler.notify_ticket_event(
-                ticket_number=ticket_number,
-                ticket_status="Open",
-                ticket_subject=ticket_subject
-            )
-            local_webhook_handler.log_notification_results(ticket_number, notification_results)
-        except Exception:
-            logger.exception("API INGEST - Failed to send ticket status notifications for %s", ticket_number)
 
         return jsonify({"status": "success", "ticket": ticket_number}), 200
 
@@ -245,24 +230,6 @@ def uptime_kuma_webhook():
         cid = uuid.uuid4().hex[:8]
         logger.exception("API INGEST - Uptime Kuma webhook processing failed; correlation_id=%s", cid)
         return jsonify({"error": "Internal server error"}), 500
-"""
-@api_module_bp.route("/goobyddns", methods=["POST"])
-def goobyddns_webhook():
-
-new_ticket = {
-            "ticket_number": ticket_number,
-            "requestor_name": "GoobyDDNS",
-            "requestor_email": "noreply@goobyddns.example.org",
-            "ticket_subject": ticket_subject,
-            "ticket_body": ticket_body,
-            "request_type": request_type,
-            "ticket_impact": Low,
-            "ticket_urgency": Low,
-            "ticket_status": "Open",
-            "submission_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "ticket_notes": []
-        }
-"""
 @api_module_bp.route("/librenms", methods=["POST"])
 def librenms_webhook():
     """Ingest LibreNMS alert-transport webhooks and open a ticket.
@@ -299,41 +266,21 @@ def librenms_webhook():
             return jsonify({"status": "ignored", "reason": f"state {state} not tracked"}), 200
 
         ticket_impact, ticket_urgency = "Medium", "Medium"
-        if severity == "critical": 
+        if severity == "critical":
             ticket_impact, ticket_urgency = "High", "High"
         ticket_subject = f"LibreNMS Alert - {hostname}: {title}"
         # Keep full payload in ticket body only; do not log it directly.
-        ticket_body = json.dumps(payload, indent=4)
-
-        ticket_fields = {
-            "requestor_name": "LibreNMS",
-            "requestor_email": _get_config().get("email", {}).get("librenms_notify_email"),
-            "ticket_subject": ticket_subject,
-            "ticket_body": ticket_body,
-            "request_type": "Incident",
-            "ticket_impact": ticket_impact,
-            "ticket_urgency": ticket_urgency,
-            "ticket_status": "Open",
-            "submission_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "ticket_notes": []
-        }
-
-        new_ticket = _get_ticket_store().create(
-            lambda new_number: {"ticket_number": new_number, **ticket_fields}
+        ticket_number = _create_webhook_ticket(
+            requestor_name="LibreNMS",
+            requestor_email=get_loaded_config().get("email", {}).get("librenms_notify_email"),
+            ticket_subject=ticket_subject,
+            ticket_body=json.dumps(payload, indent=4),
+            request_type="Incident",
+            ticket_impact=ticket_impact,
+            ticket_urgency=ticket_urgency,
         )
-        ticket_number = new_ticket["ticket_number"]
 
         logger.info("API INGEST - LibreNMS Notification %s created (severity=%s)", ticket_number, severity or 'unknown')
-
-        try:
-            notification_results = local_webhook_handler.notify_ticket_event(
-                ticket_number=ticket_number,
-                ticket_status="Open",
-                ticket_subject=ticket_subject
-            )
-            local_webhook_handler.log_notification_results(ticket_number, notification_results)
-        except Exception:
-            logger.exception("API INGEST - Failed to send ticket status notifications for %s", ticket_number)
 
         return jsonify({"status": "success", "ticket": ticket_number}), 200
 

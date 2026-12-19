@@ -4,7 +4,8 @@ from __future__ import annotations
 import logging
 import re
 from urllib.parse import urlparse
-from flask import Blueprint, current_app, render_template, request
+from flask import Blueprint, render_template, request
+from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.turnstile import (
     get_turnstile_site_key,
     turnstile_is_configured,
@@ -80,11 +81,7 @@ def _normalize_imdb_link(value: str) -> str:
 
 def _get_ticket_store() -> TicketStore:
     """Return a configured ticket store for the current app context."""
-    config = current_app.config.get("LOADED_CONFIG")
-    if config is None:
-        from local_handlers.local_config_loader import load_core_config
-
-        config = load_core_config()
+    config = get_loaded_config()
     return TicketStore(config["core"]["tickets_file"])
 
 @media_request_module_bp.route("/", methods=["GET", "POST"])

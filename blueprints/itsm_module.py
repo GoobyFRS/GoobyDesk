@@ -8,21 +8,13 @@ from flask import Blueprint, render_template, request, jsonify, session
 from local_handlers.utils import resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
 
-import local_handlers.local_webhook_handler as local_webhook_handler
-from flask import current_app
+from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.local_webhook_handler import send_ticket_notifications
 from storage.ticket_store import TicketStore
-
-def _get_config():
-    """Return loaded app config or fallback loader."""
-    cfg = current_app.config.get("LOADED_CONFIG")
-    if cfg is None:
-        from local_handlers.local_config_loader import load_core_config
-        cfg = load_core_config()
-    return cfg
 
 def _get_ticket_store():
     """Return a TicketStore instance from loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return TicketStore(cfg["core"]["tickets_file"])
 
 itsm_module_bp = Blueprint('itsm', __name__, url_prefix='/itsm')
@@ -186,15 +178,7 @@ def update_ticket_status(ticket_number, ticket_status):
 
     logger.info("ITSM MODULE - Ticket %s status updated to %s by %s", ticket_number, ticket_status, _pseudonymize_actor(logged_in_tech))
 
-    try:
-        notification_results = local_webhook_handler.notify_ticket_event(
-            ticket_number=ticket_number,
-            ticket_status=canonical_status,
-            ticket_subject=ticket_subject,
-        )
-        local_webhook_handler.log_notification_results(ticket_number, notification_results)
-    except Exception:
-        logger.exception("ITSM MODULE - Failed to send ticket status notifications for %s", ticket_number)
+    send_ticket_notifications(ticket_number, ticket_subject, canonical_status)
 
     return jsonify({"message": f"Ticket {ticket_number} updated to {canonical_status}."})
 

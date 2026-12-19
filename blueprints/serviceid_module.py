@@ -9,7 +9,6 @@ from datetime import datetime
 
 from flask import (
     Blueprint,
-    current_app,
     flash,
     redirect,
     render_template,
@@ -19,7 +18,7 @@ from flask import (
 )
 
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
-from local_handlers.local_config_loader import load_core_config
+from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.request_transaction import request_transaction
 from local_handlers.serviceid_schema import (
     APP_PROFILES,
@@ -44,17 +43,9 @@ def _pseudonymize_actor(name: str | None) -> str:
     short_hash = hashlib.sha256((safe_name + salt).encode("utf-8")).hexdigest()[:8]
     return f"actor_{short_hash}"
 
-def _get_config():
-    """Return loaded app config or fallback loader."""
-    cfg = current_app.config.get("LOADED_CONFIG")
-    if cfg is None:
-        logger.debug("SERVICEID MODULE - Falling back to legacy core config loader")
-        cfg = load_core_config()
-    return cfg
-
 def _get_service_appid_store():
     """Return the configured service store instance with legacy compatibility."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     core_cfg = cfg.get("core", {})
     service_file = core_cfg.get("serviceid_file") or core_cfg.get("serviceid_appid_file")
     logger.debug("SERVICEID MODULE - Opening service store file=%s", service_file)

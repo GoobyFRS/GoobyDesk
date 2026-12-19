@@ -12,7 +12,6 @@ from flask import (
     Blueprint,
     Response,
     abort,
-    current_app,
     flash,
     redirect,
     render_template,
@@ -37,30 +36,23 @@ from local_handlers.change_workflow import (
     ChangeWorkflowService,
 )
 from local_handlers.utils import resolve_preferred_name
+from local_handlers.local_config_loader import get_loaded_config
 from storage.changes_store import ChangeManagementStore, ChangesStore
 
 # Blueprint
 changes_module_bp = Blueprint("changes_module", __name__, url_prefix="/changes")
 logger = logging.getLogger(__name__)
 
-def _get_config():
-    """Return loaded app config or fallback loader."""
-    cfg = current_app.config.get("LOADED_CONFIG")
-    if cfg is None:
-        from local_handlers.local_config_loader import load_core_config
-        cfg = load_core_config()
-    return cfg
-
 
 def _get_changes_store():
     """Return a ChangesStore instance from loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return ChangesStore(cfg["core"]["changes_file"])
 
 
 def _get_workflow_service():
     """Return a workflow service bound to the loaded runtime config."""
-    return ChangeWorkflowService(ChangeManagementStore.from_config(_get_config()))
+    return ChangeWorkflowService(ChangeManagementStore.from_config(get_loaded_config()))
 
 
 def _get_actor() -> ChangeActor:

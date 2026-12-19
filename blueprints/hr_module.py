@@ -13,7 +13,7 @@ import io
 import json
 from datetime import datetime, timedelta
 
-from flask import Blueprint, Response, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, session, url_for
 
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
@@ -24,7 +24,7 @@ from local_handlers.auth_decorators import (
     resolve_employee_roles,
     role_required,
 )
-from local_handlers.local_config_loader import load_core_config
+from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import hash_password, resolve_preferred_name
 from local_handlers.validation import is_valid_email, require_fields
@@ -56,21 +56,14 @@ ASSIGNABLE_ROLES = {
 class RoleAssignmentError(PermissionError):
     """Raised when the current user may not assign or change an access role."""
 
-def _get_config():
-    """Return loaded app config or fallback loader."""
-    cfg = current_app.config.get("LOADED_CONFIG")
-    if cfg is None:
-        cfg = load_core_config()
-    return cfg
-
 def _get_hr_store():
     """Return an HrStore instance from loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return HrStore(cfg["core"]["hr_file"])
 
 def _get_employee_store():
     """Return an EmployeeStore instance from loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return EmployeeStore(cfg["core"]["employee_auth_file"])
 
 def _build_timestamp() -> str:

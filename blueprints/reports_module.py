@@ -4,27 +4,18 @@ from local_handlers.utils import resolve_preferred_name
 from local_handlers.auth_decorators import role_required
 import io, csv, logging
 from datetime import datetime, timedelta
-from local_handlers.local_config_loader import load_core_config
-from flask import current_app
+from local_handlers.local_config_loader import get_loaded_config
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
 
-def _get_config():
-    """Return loaded app config or fallback loader."""
-    cfg = current_app.config.get("LOADED_CONFIG")
-    if cfg is None:
-        from local_handlers.local_config_loader import load_core_config
-        cfg = load_core_config()
-    return cfg
-
 def _get_reports_store():
     """Return a TicketStore for reports using loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return TicketStore(cfg["core"]["tickets_file"])
 
 def _get_changes_store():
     """Return a ChangesStore for reports using loaded config."""
-    cfg = _get_config()
+    cfg = get_loaded_config()
     return ChangesStore(cfg["core"]["changes_file"])
 
 def _load_changes():

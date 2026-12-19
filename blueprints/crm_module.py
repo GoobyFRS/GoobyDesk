@@ -10,13 +10,14 @@ import uuid
 from datetime import datetime
 from functools import wraps
 
-from flask import Blueprint, render_template, request, redirect, url_for, session, Response, current_app, flash
+from flask import Blueprint, render_template, request, redirect, url_for, session, Response, flash
 from markupsafe import escape
 from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
 from storage.crm_store import CrmStore
 from local_handlers.crm_helpers import build_customer_record
+from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.validation import require_fields, is_valid_email
 
 logger = logging.getLogger(__name__)
@@ -25,12 +26,8 @@ crm_module_bp = Blueprint('crm_module', __name__, url_prefix='/crm')
 # NOTE: use @role_required(ROLE_ITSM_TECH) on routes requiring ITSM technicians
 
 def _get_crm_store():
-    """Return a CrmStore instance using loaded config or legacy loader."""
-    core_cfg = current_app.config.get("LOADED_CONFIG")
-    if core_cfg is None:
-        logger.debug("CRM MODULE - No config loaded; falling back to legacy loader")
-        from local_handlers.local_config_loader import load_core_config
-        core_cfg = load_core_config()
+    """Return a CrmStore instance from loaded config."""
+    core_cfg = get_loaded_config()
     customers_file = core_cfg["core"]["customers_file"]
     logger.debug("CRM MODULE - Opening CRM store for file=%s", customers_file)
     return CrmStore(customers_file)
