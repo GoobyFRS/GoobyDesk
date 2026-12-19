@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import unittest
 from unittest.mock import Mock, patch
 
@@ -223,6 +224,106 @@ class WebhookHandlerTests(unittest.TestCase):
         self.assertIn("Discord", output)
         self.assertIn("Slack", output)
         self.assertIn("failed", output)
+
+
+class NtfyTests(unittest.TestCase):
+    """Test ntfy configuration checks and delivery."""
+
+    def setUp(self):
+        self.app = Flask(__name__)
+        self.configure()
+        post_patch = patch.object(local_webhook_handler.requests, "post")
+        self.post = post_patch.start()
+        self.addCleanup(post_patch.stop)
+        self.post.return_value = Mock(is_redirect=False)
+        environment_patch = patch.dict(os.environ)
+        environment_patch.start()
+        self.addCleanup(environment_patch.stop)
+        os.environ.pop("NTFY_ACCESS_TOKEN", None)
+
+    def configure(self, **overrides):
+        settings = {"enabled": True, "server_url": "https://ntfy.test", "topic": "private-topic", "priority": 4}
+        self.app.config["LOADED_CONFIG"] = {"webhooks": {"ntfy": {**settings, **overrides}}}
+
+    def notify(self, status="Open", subject="Printer \u2713"):
+        with self.app.app_context():
+            return local_webhook_handler.notify_ticket_event("TKT-2026-0042", subject, status)
+
+    def test_new_ticket_is_published(self):
+        self.assertEqual(self.notify(), {"ntfy": True})
+        self.assertEqual(self.post.call_args.args, ("https://ntfy.test",))
+        self.assertEqual(self.post.call_args.kwargs["json"], {
+            "topic": "private-topic",
+            "title": "New Ticket: TKT-2026-0042",
+            "message": "Subject: Printer \u2713",
+            "priority": 4,
+        })
+        self.assertNotIn("Authorization", self.post.call_args.kwargs["headers"])
+
+    def test_status_update_and_long_subject(self):
+        self.notify(status="Resolved")
+        self.assertEqual(self.post.call_args.kwargs["json"]["message"], "Status: Resolved")
+        self.notify(subject="x" * 5000)
+        self.assertEqual(len(self.post.call_args.kwargs["json"]["message"]), 1000)
+
+    def test_access_token_comes_from_environment(self):
+        os.environ["NTFY_ACCESS_TOKEN"] = "tk_test"
+        self.notify()
+        self.assertEqual(self.post.call_args.kwargs["headers"], {"Authorization": "Bearer tk_test"})
+
+    def test_server_and_priority_have_defaults(self):
+        self.app.config["LOADED_CONFIG"] = {"webhooks": {"ntfy": {"enabled": True, "topic": "private-topic"}}}
+        self.assertEqual(self.notify(), {"ntfy": True})
+        self.assertEqual(self.post.call_args.args, ("https://ntfy.sh",))
+        self.assertEqual(self.post.call_args.kwargs["json"]["priority"], 3)
+
+    def test_invalid_configuration_is_logged_and_not_sent(self):
+        invalid_settings = (
+            {"topic": ""}, {"topic": None}, {"topic": "secret/topic"}, {"topic": "x" * 65},
+            {"server_url": "ntfy.sh"}, {"server_url": "ftp://ntfy.sh"},
+            {"server_url": "https://ntfy.sh/secret-topic"}, {"server_url": "https://user:secret@ntfy.sh"},
+            {"server_url": "https://ntfy.sh:secret"},
+            {"priority": 0}, {"priority": 6}, {"priority": "high"}, {"priority": True}, {"priority": None},
+        )
+        for overrides in invalid_settings:
+            with self.subTest(overrides=overrides):
+                self.configure(**overrides)
+                with self.assertLogs(level="ERROR") as captured_logs:
+                    self.assertEqual(self.notify(), {"ntfy": False})
+                self.assertNotIn("secret", "".join(captured_logs.output))
+        self.post.assert_not_called()
+
+    def test_invalid_token_is_not_sent_or_logged(self):
+        os.environ["NTFY_ACCESS_TOKEN"] = "secret\nvalue"
+        with self.assertLogs(level="ERROR") as captured_logs:
+            self.assertEqual(self.notify(), {"ntfy": False})
+        self.assertNotIn("secret", "".join(captured_logs.output))
+        self.post.assert_not_called()
+
+    def test_delivery_failures_are_logged(self):
+        errors = local_webhook_handler.requests.exceptions
+        failures = (
+            errors.Timeout(), errors.ConnectionError(), errors.RequestException(),
+            errors.HTTPError(response=Mock(status_code=403)),
+        )
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__):
+                self.post.return_value.raise_for_status.side_effect = failure
+                with self.assertLogs(level="ERROR"):
+                    self.assertEqual(self.notify(), {"ntfy": False})
+
+    def test_redirect_is_a_failure(self):
+        self.post.return_value.is_redirect = True
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.notify(), {"ntfy": False})
+        self.assertFalse(self.post.call_args.kwargs["allow_redirects"])
+
+    def test_invalid_ntfy_does_not_stop_other_services(self):
+        self.configure(topic="")
+        self.app.config["LOADED_CONFIG"]["webhooks"]["slack"] = {
+            "enabled": True, "webhook_url": "https://slack.test",
+        }
+        self.assertEqual(self.notify(), {"slack": True, "ntfy": False})
 
 
 if __name__ == "__main__":
