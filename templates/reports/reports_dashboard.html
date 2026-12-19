@@ -25,13 +25,6 @@
         <div class="logo">
             <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
         </div>
-        <!--
-            Values below fall back to sample/placeholder numbers with the `default()` filter
-            wherever GoobyDesk's Flask route doesn't pass real data yet (queue_counts,
-            impact_counts, source_counts, resolution_stats, and the Change Management block).
-            The moment the route starts passing a variable with that same name, the real
-            value takes over automatically — no template changes needed.
-        -->
         {% set active_tickets = active_tickets | default(open_tickets + in_progress_tickets) %}
 
         {% set status_counts = status_counts | default({
@@ -47,25 +40,6 @@
             'last_30_days': last_30_days,
             'last_60_days': last_60_days,
             'last_90_days': 0
-        }) %}
-
-        {% set queue_counts = queue_counts | default({
-            'General Support': 4,
-            'Billing': 2,
-            'Technical': 7
-        }) %}
-
-        {% set impact_counts = impact_counts | default({
-            'critical': 1,
-            'high': 3,
-            'medium': 6,
-            'low': 4
-        }) %}
-
-        {% set source_counts = source_counts | default({
-            'Email': 9,
-            'Portal': 6,
-            'Phone': 2
         }) %}
 
         {% set resolution_stats = resolution_stats | default({
@@ -178,7 +152,7 @@
         </div>
 
         <div class="grid grid-2 reports-grid">
-            <!-- Queue Distribution (sample data until GoobyDesk tracks queues) -->
+            <!-- Queue Distribution -->
             <div class="card">
                 <div class="card-header">
                     <h3>Active Tickets by Queue</h3>
@@ -208,7 +182,7 @@
                 </div>
             </div>
 
-            <!-- Impact Distribution (sample data until GoobyDesk tracks impact) -->
+            <!-- Impact Distribution -->
             <div class="card">
                 <div class="card-header">
                     <h3>Active Tickets by Impact</h3>
@@ -239,6 +213,12 @@
                                 <td><span class="badge badge-secondary">Low</span></td>
                                 <td>{{ impact_counts.low }}</td>
                             </tr>
+                            {% if 'unspecified' in impact_counts %}
+                            <tr>
+                                <td><span class="badge badge-secondary">Unspecified</span></td>
+                                <td>{{ impact_counts.unspecified }}</td>
+                            </tr>
+                            {% endif %}
                         </tbody>
                     </table>
                 </div>
@@ -246,7 +226,7 @@
         </div>
 
         <div class="grid grid-2 reports-grid">
-            <!-- Source Distribution (sample data until GoobyDesk tracks ticket source) -->
+            <!-- Source Distribution -->
             <div class="card">
                 <div class="card-header">
                     <h3>Tickets by Source</h3>

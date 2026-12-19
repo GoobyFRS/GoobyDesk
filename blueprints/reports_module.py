@@ -106,6 +106,28 @@ def _summarize_queue_counts(tickets: list[dict]) -> dict[str, int]:
         queue_counts[queue] = queue_counts.get(queue, 0) + 1
     return queue_counts
 
+IMPACT_LEVELS = ("critical", "high", "medium", "low")
+
+def _summarize_impact_counts(tickets: list[dict]) -> dict[str, int]:
+    """Summarize active (non-closed) ticket counts grouped by impact level.
+
+    Args:
+        tickets: Ticket records to summarize.
+
+    Returns:
+        Counts keyed by critical, high, medium and low (zero when none). An
+        "unspecified" key is included only when a ticket has a missing or
+        unrecognized impact.
+    """
+    impact_counts: dict[str, int] = {level: 0 for level in IMPACT_LEVELS}
+    for ticket in tickets:
+        if (ticket.get("ticket_status", "") or "").strip().lower() == "closed":
+            continue
+        impact = str(ticket.get("ticket_impact", "") or "").strip().lower()
+        key = impact if impact in IMPACT_LEVELS else "unspecified"
+        impact_counts[key] = impact_counts.get(key, 0) + 1
+    return impact_counts
+
 reports_module_bp = Blueprint('reports_module', __name__, url_prefix='/reports')
 logger = logging.getLogger(__name__)
 
@@ -163,6 +185,7 @@ def reports_home():
     resolution_stats = _summarize_resolution_times(tickets)
     source_counts = _summarize_source_counts(tickets)
     queue_counts = _summarize_queue_counts(tickets)
+    impact_counts = _summarize_impact_counts(tickets)
 
     return render_template("reports/reports_dashboard.html",
         total_tickets=total_tickets,
@@ -180,6 +203,7 @@ def reports_home():
         resolution_stats=resolution_stats,
         source_counts=source_counts,
         queue_counts=queue_counts,
+        impact_counts=impact_counts,
         loggedInTech=resolve_preferred_name(session.get("technician")))
 
 @reports_module_bp.route("/export/csv", endpoint='export_tickets_csv')

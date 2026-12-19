@@ -170,6 +170,27 @@ def _get_hr_employee(hr_store: HrStore | None, employee_uuid: str) -> dict | Non
     return None
 
 
+def is_login_blocked(auth_employee: dict, hr_file: str | None) -> bool:
+    """Return whether an account may not authenticate (locked, disabled, terminated).
+
+    Applies the same rules as API keys. A missing HR file or HR record
+    is treated as no HR restriction.
+
+    Args:
+        auth_employee: Record from the employee auth store.
+        hr_file: Path to the HR JSON file, or None when not configured.
+
+    Returns:
+        True when the account must be refused.
+    """
+    hr_store = HrStore(hr_file) if hr_file else None
+    employee_uuid = auth_employee.get("uuid")
+    hr_employee = (
+        _get_hr_employee(hr_store, employee_uuid) if employee_uuid else None
+    )
+    return _is_account_locked(auth_employee, hr_employee)
+
+
 def _resolve_live_roles(
     auth_employee: dict,
     hr_employee: dict | None,

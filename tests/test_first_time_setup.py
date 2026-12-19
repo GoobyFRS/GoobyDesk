@@ -2,6 +2,7 @@
 """Verify first-time setup copies example files safely."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -39,7 +40,7 @@ class PinnedSetupSourceTests(unittest.TestCase):
             script,
         )
         self.assertIn('merge-base --is-ancestor', script)
-        self.assertIn('checkout --detach "$SOURCE_REVISION"', script)
+        self.assertIn('checkout -B main "$SOURCE_REVISION"', script)
         self.assertIn('CURRENT_REVISION" != "$SOURCE_REVISION"', script)
         self.assertIn('core.fsmonitor=false', script)
         self.assertIn('Unexpected untracked source file', script)
@@ -50,6 +51,131 @@ class PinnedSetupSourceTests(unittest.TestCase):
         self.assertIn(
             'GOOBYDESK_SOURCE_REVISION must be a full lowercase commit SHA',
             script,
+        )
+
+    def test_helper_scripts_pass_bash_syntax_check(self):
+        scripts = sorted((REPOSITORY_ROOT / "helper_scripts").glob("*.sh"))
+        self.assertTrue(scripts, "No helper scripts found")
+        for script in scripts:
+            with self.subTest(script=script.name):
+                result = subprocess.run(
+                    [BASH, "-n", str(script)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+
+GIT_TEST_ENVIRONMENT = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_TERMINAL_PROMPT": "0",
+}
+GIT_TEST_OPTIONS = [
+    "-c", "user.name=Setup Test",
+    "-c", "user.email=setup-test@example.invalid",
+    "-c", "commit.gpgsign=false",
+    "-c", "core.hooksPath=/dev/null",
+    "-c", "protocol.file.allow=always",
+]
+
+
+@unittest.skipUnless(BASH and shutil.which("git"), "Bash and git are required")
+class PinnedCheckoutBehaviourTests(unittest.TestCase):
+    """Run the real pinned-checkout command against a local git repository."""
+
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.root = Path(self.temporary_directory.name)
+        self.source = self.root / "source"
+        self.target = self.root / "target"
+        self.source.mkdir()
+        self.git("init", "-q", "-b", "main", str(self.source), cwd=self.root)
+        self.older_sha = self.commit_file("first", "one\n")
+        self.newer_sha = self.commit_file("second", "two\n")
+
+    def git(self, *arguments, cwd=None):
+        """Run git with global configuration ignored, failing on error."""
+        environment = os.environ.copy()
+        environment.update(GIT_TEST_ENVIRONMENT)
+        result = subprocess.run(
+            ["git", *GIT_TEST_OPTIONS, *arguments],
+            cwd=cwd or self.source,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def commit_file(self, name, content):
+        """Create a commit on the source repository and return its SHA."""
+        (self.source / name).write_text(content, encoding="utf-8")
+        self.git("add", name)
+        self.git("commit", "-q", "-m", f"Add {name}")
+        return self.git("rev-parse", "HEAD")
+
+    def extract_checkout_command(self):
+        """Return the pinned checkout command as written in the setup script."""
+        script = SETUP_SCRIPT.read_text(encoding="utf-8")
+        match = re.search(r'run_git checkout -B main "\$SOURCE_REVISION"', script)
+        self.assertIsNotNone(match, "Pinned checkout command not found")
+        return match.group(0)
+
+    def run_pinned_checkout(self, revision):
+        """Run the extracted checkout command in the target repository."""
+        command_stubs = r"""
+set -euo pipefail
+run_git() {
+    git -c user.name=Setup -c user.email=setup@example.invalid \
+        -c core.hooksPath=/dev/null -C "$TARGET_DIR" "$@"
+}
+"""
+        environment = os.environ.copy()
+        environment.update(GIT_TEST_ENVIRONMENT)
+        environment["TARGET_DIR"] = str(self.target)
+        environment["SOURCE_REVISION"] = revision
+        return subprocess.run(
+            [BASH, "-c", command_stubs + self.extract_checkout_command()],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_pinned_checkout_leaves_main_at_older_revision_and_fast_forwards(self):
+        self.git("init", "-q", str(self.target), cwd=self.root)
+        self.git("-C", str(self.target), "remote", "add", "origin", str(self.source),
+                 cwd=self.root)
+        self.git("-C", str(self.target), "fetch", "-q", "--no-tags", "origin",
+                 "main:refs/remotes/origin/main", cwd=self.root)
+        self.git("-C", str(self.target), "fetch", "-q", "--no-tags", "origin",
+                 self.older_sha, cwd=self.root)
+
+        result = self.run_pinned_checkout(self.older_sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        target = self.target
+        self.assertEqual(
+            self.git("-C", str(target), "symbolic-ref", "--short", "HEAD",
+                     cwd=self.root),
+            "main",
+        )
+        self.assertEqual(
+            self.git("-C", str(target), "rev-parse", "HEAD", cwd=self.root),
+            self.older_sha,
+        )
+
+        self.git("-C", str(target), "fetch", "-q", "--no-tags", "origin",
+                 self.newer_sha, cwd=self.root)
+        self.git("-C", str(target), "merge", "--ff-only", self.newer_sha,
+                 cwd=self.root)
+        self.assertEqual(
+            self.git("-C", str(target), "rev-parse", "HEAD", cwd=self.root),
+            self.newer_sha,
         )
 
 

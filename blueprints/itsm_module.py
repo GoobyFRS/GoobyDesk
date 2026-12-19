@@ -84,7 +84,8 @@ def dashboard():
         ticket_record
         for ticket_record in tickets
         if (ticket_record.get("ticket_status", "") or "").lower() != "closed"
-        and ticket_record.get("assigned_to") == session.get("technician")
+        and str(ticket_record.get("assigned_to") or "").casefold()
+        == str(session.get("technician") or "").casefold()
     ]
     return render_template(
         "itsm/dashboard.html",

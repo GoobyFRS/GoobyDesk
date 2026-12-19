@@ -11,6 +11,24 @@ from local_handlers.auth_decorators import DEFAULT_ROLES
 from storage.change_records import utc_timestamp
 from storage.changes_store import ChangeManagementStore
 
+def _normalize_actor_id(actor_id: Any) -> str:
+    """Return a case-folded actor id, or an empty string for missing ids."""
+    if not isinstance(actor_id, str):
+        return ""
+    return actor_id.strip().casefold()
+
+
+def _same_actor(first_id: Any, second_id: Any) -> bool:
+    """Return whether two actor ids match case-insensitively.
+
+    Missing or empty ids never match, even each other.
+    """
+    normalized_first = _normalize_actor_id(first_id)
+    return bool(normalized_first) and normalized_first == _normalize_actor_id(
+        second_id
+    )
+
+
 ALLOWED_CHANGE_STATUSES = {
     "draft",
     "submitted",
@@ -209,14 +227,14 @@ class ChangeWorkflowService:
             )
             is_self = (
                 not policy["self_approval_allowed"]
-                and actor.actor_id == change.get("requestor_id")
+                and _same_actor(actor.actor_id, change.get("requestor_id"))
             )
             already_approved = self._current_approvals(
                 change,
                 policy["policy_version"],
             )
             duplicate = any(
-                approval.get("approver_id") == actor.actor_id
+                _same_actor(approval.get("approver_id"), actor.actor_id)
                 and approval.get("decision") == "approved"
                 for approval in already_approved
             )
@@ -232,7 +250,7 @@ class ChangeWorkflowService:
         if status in EDITABLE_STATUSES and actor.has_any_role(
             policy["transition_roles"].get("edit", [])
         ):
-            is_requestor = actor.actor_id == change.get("requestor_id")
+            is_requestor = _same_actor(actor.actor_id, change.get("requestor_id"))
             if is_requestor or actor.has_any_role(["manager", "admin"]):
                 available.add("edit")
 
@@ -243,7 +261,7 @@ class ChangeWorkflowService:
             available.discard("schedule")
         if "start-implementation" in available:
             implementation_owner = change.get("implementor_id")
-            is_owner = actor.actor_id == implementation_owner
+            is_owner = _same_actor(actor.actor_id, implementation_owner)
             is_elevated = actor.has_any_role(["manager", "admin"])
             if not is_owner and not is_elevated:
                 available.discard("start-implementation")
@@ -258,9 +276,9 @@ class ChangeWorkflowService:
                 available.difference_update(implementation_actions)
                 return available
             implementation_owner = change.get("implementor_id")
-            owns_implementation = (
-                implementation_owner
-                and actor.actor_id == implementation_owner
+            owns_implementation = _same_actor(
+                actor.actor_id,
+                implementation_owner,
             )
             if not owns_implementation and not actor.has_any_role(
                 ["manager", "admin"]
@@ -464,7 +482,7 @@ class ChangeWorkflowService:
             raise ChangeAuthorizationError(
                 "An implementor must be assigned before implementation starts."
             )
-        if implementor_id and actor.actor_id != implementor_id:
+        if implementor_id and not _same_actor(actor.actor_id, implementor_id):
             if not set(actor.roles).intersection(elevated_roles):
                 raise ChangeAuthorizationError(
                     "Only the assigned implementor or an elevated actor "
@@ -555,7 +573,7 @@ class ChangeWorkflowService:
         change = self._get_change(change_number)
         self._require_status(change, EDITABLE_STATUSES)
         self._require_action_role("edit", actor, self._load_policy())
-        if actor.actor_id != change.get("requestor_id"):
+        if not _same_actor(actor.actor_id, change.get("requestor_id")):
             if not actor.has_any_role(["manager", "admin"]):
                 raise ChangeAuthorizationError(
                     "Only the requestor or an elevated actor may edit a change."
@@ -618,7 +636,7 @@ class ChangeWorkflowService:
         )
         for rule in self._matching_rules(change, active_policy):
             approvers = {
-                approval["approver_id"]
+                _normalize_actor_id(approval["approver_id"])
                 for approval in current_approvals
                 if approval.get("decision") == "approved"
                 if set(approval.get("approver_roles", [])).intersection(
@@ -817,7 +835,7 @@ class ChangeWorkflowService:
         implementor_id = change.get("implementor_id")
         if (
             implementor_id
-            and actor.actor_id != implementor_id
+            and not _same_actor(actor.actor_id, implementor_id)
             and not actor.has_any_role(["manager", "admin"])
         ):
             raise ChangeAuthorizationError(
@@ -859,7 +877,7 @@ class ChangeWorkflowService:
         policy_version: str,
     ) -> None:
         duplicate = any(
-            approval.get("approver_id") == actor_id
+            _same_actor(approval.get("approver_id"), actor_id)
             and approval.get("decision") == "approved"
             for approval in self._current_approvals(change, policy_version)
         )
@@ -876,7 +894,7 @@ class ChangeWorkflowService:
     ) -> None:
         if (
             not policy["self_approval_allowed"]
-            and actor.actor_id == change.get("requestor_id")
+            and _same_actor(actor.actor_id, change.get("requestor_id"))
         ):
             raise ChangeAuthorizationError(
                 "Requestors cannot approve their own change."

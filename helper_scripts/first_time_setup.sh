@@ -226,7 +226,7 @@ run_git merge-base --is-ancestor \
     exit 1
 }
 if [ "$FRESH_INSTALL" = yes ]; then
-    run_git checkout --detach "$SOURCE_REVISION" || {
+    run_git checkout -B main "$SOURCE_REVISION" || {
         echo "ERROR: Failed to check out pinned GoobyDesk revision" >&2
         exit 1
     }
@@ -238,7 +238,7 @@ CURRENT_REVISION=$(run_git rev-parse HEAD) || {
 if [ "$CURRENT_REVISION" != "$SOURCE_REVISION" ]; then
     echo "ERROR: Checkout does not match pinned GoobyDesk revision" >&2
     exit 1
-}
+fi
 echo "Verified GoobyDesk revision: $CURRENT_REVISION"
 
 if [ -L "$TARGET_DIR/prod_data" ] || [ -L "$TARGET_DIR/.env" ]; then
@@ -273,6 +273,9 @@ copy_example() {
     if [ -e "$destination_file" ] && [ ! -f "$destination_file" ]; then
         echo "ERROR: Destination is not a regular file: $destination_file" >&2
         return 1
+    fi
+    if [ -f "$destination_file" ]; then
+        return 0
     fi
     (umask 077; cp -n "$source_file" "$destination_file") || {
         echo "ERROR: Failed to copy $source_file to $destination_file" >&2

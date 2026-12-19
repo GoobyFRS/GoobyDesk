@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from flask import Flask, Response, render_template, request, redirect, url_for, session, jsonify, flash
-import threading, time, logging, logging.config, os, uuid, hashlib
+import logging, logging.config, os, uuid, hashlib
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 
@@ -26,7 +26,7 @@ from blueprints.appid_module import appid_module_bp
 from blueprints.media_request_module import media_request_module_bp
 from blueprints.api_keys_module import api_keys_module_bp
 from blueprints.api_v1_module import api_v1_module_bp
-from local_handlers.api_key_auth import api_key_required, get_api_principal
+from local_handlers.api_key_auth import api_key_required, get_api_principal, is_login_blocked
 from storage.employee_store import EmployeeStore
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
@@ -260,19 +260,10 @@ def _verify_turnstile(expected_action):
         flash("CAPTCHA verification failed. Please try again.", "danger")
     return verified
 
-# Background email inbox monitoring process.
-def background_email_monitor():
-    """Background loop: poll mailbox for replies every 10 minutes.
-    Runs indefinitely; intended for a daemon thread.
-    """
-    while True:
-        local_email_handler.fetch_email_replies()
-        time.sleep(600)  # Wait for emails every 10 minutes.
-#threading.Thread(target=background_email_monitor, daemon=True).start()
-
+# Background email inbox monitoring process (see local_email_handler.start_email_monitor).
 if EMAIL_ENABLED is True:
     logging.info("Starting background email monitoring thread...")
-    threading.Thread(target=background_email_monitor, daemon=True).start()
+    local_email_handler.start_email_monitor(app)
 else:
     logging.info("EMAIL_ENABLED is set to false. Skipping...")
 
@@ -347,74 +338,76 @@ def home():
         sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
     )
 
+def _render_login(error: str | None = None):
+    """Render the login page, always passing the Turnstile site key."""
+    return render_template(
+        "public/login.html",
+        sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
+        error=error,
+    )
+
+def _start_technician_session(user: dict) -> None:
+    """Store the canonical username and roles for an authenticated user."""
+    session.permanent = True
+    session["technician"] = user["tech_username"]
+    _assign_roles_to_session(user)
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     """Handle technician login (legacy and hashed passwords supported).
     POST: authenticate and set session.
     GET: render login page.
     """
-    if request.method == "POST":
-        # Verify CAPTCHA early and block login attempts when it fails
-        if not _verify_turnstile("login"):
-            return render_template(
-                "public/login.html",
-                sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
-            )
-        username = request.form.get("tech_username_box", "").strip()
-        password = request.form.get("tech_password_box", "")
-        employees = load_employees()
-        # Find user record first
-        user = next((employee for employee in employees if str(employee.get("tech_username", "")).lower() == username.lower()), None)
-        if user is None:
-            logging.warning("Failed login attempt (user not found) actor=%s", _pseudonymize_actor(username))
-            return render_template("public/login.html", error="Invalid credentials.")
+    if request.method != "POST":
+        return _render_login()
+    # Verify CAPTCHA early and block login attempts when it fails
+    if not _verify_turnstile("login"):
+        return _render_login()
+    username = request.form.get("tech_username_box", "").strip()
+    password = request.form.get("tech_password_box", "")
+    employees = load_employees()
+    # Find user record first (case-insensitive lookup)
+    user = next((employee for employee in employees if str(employee.get("tech_username", "")).lower() == username.lower()), None)
+    if user is None:
+        logging.warning("Failed login attempt (user not found) actor=%s", _pseudonymize_actor(username))
+        return _render_login("Invalid credentials.")
 
-        if user.get("account_locked") or user.get("login_enabled") is False:
-            logging.warning("Failed login attempt (account disabled) actor=%s", _pseudonymize_actor(username))
-            return render_template("public/login.html", error="Invalid credentials.")
+    actor = _pseudonymize_actor(user["tech_username"])
+    if user.get("account_locked") or user.get("login_enabled") is False:
+        logging.warning("Failed login attempt (account disabled) actor=%s", actor)
+        return _render_login("Invalid credentials.")
 
-        # LEGACY PASSWORD AUTO-MIGRATION
-        if "tech_authcode" in user:
-            if password == user["tech_authcode"]:
-                user["password_hash"] = hash_password(password)
-                del user["tech_authcode"]
-                save_employees(employees)
-                session.permanent = True
-                session["technician"] = username
-                _assign_roles_to_session(user)
-                logging.info("Login via legacy password auto-migrated actor=%s", _pseudonymize_actor(username))
-                return redirect(url_for("itsm.dashboard"))
-            logging.warning("Failed legacy login attempt actor=%s (password mismatch)", _pseudonymize_actor(username))
-            return render_template("public/login.html", error="Invalid credentials.")
+    # LEGACY PASSWORD AUTO-MIGRATION
+    if "tech_authcode" in user:
+        if password != user["tech_authcode"]:
+            logging.warning("Failed legacy login attempt actor=%s (password mismatch)", actor)
+            return _render_login("Invalid credentials.")
+        if _is_login_refused(user):
+            logging.warning("Failed login attempt (account status) actor=%s", actor)
+            return _render_login("Invalid credentials.")
+        user["password_hash"] = hash_password(password)
+        del user["tech_authcode"]
+        save_employees(employees)
+        _start_technician_session(user)
+        logging.info("Login via legacy password auto-migrated actor=%s", actor)
+        return redirect(url_for("itsm.dashboard"))
 
-        # MODERN HASHED PASSWORD CHECK
-        stored_hash = user.get("password_hash")
-        if stored_hash and verify_password(password, stored_hash):
-            session.permanent = True
-            session["technician"] = username
-            _assign_roles_to_session(user)
-            logging.info("Login success actor=%s", _pseudonymize_actor(username))
-            return redirect(url_for("itsm.dashboard"))
+    # MODERN HASHED PASSWORD CHECK
+    stored_hash = user.get("password_hash")
+    if not (stored_hash and verify_password(password, stored_hash)):
+        logging.warning("Failed login attempt (bad password) actor=%s", actor)
+        return _render_login("Invalid credentials.")
+    if _is_login_refused(user):
+        logging.warning("Failed login attempt (account status) actor=%s", actor)
+        return _render_login("Invalid credentials.")
+    _start_technician_session(user)
+    logging.info("Login success actor=%s", actor)
+    return redirect(url_for("itsm.dashboard"))
 
-        logging.warning("Failed login attempt (bad password) actor=%s", _pseudonymize_actor(username))
-        return render_template("public/login.html", error="Invalid credentials.")
-
-    return render_template(
-        "public/login.html",
-        sitekey=(get_turnstile_site_key() if CAPTCHA_ENABLED else None),
-    )
-
-@app.route("/debug/routes")
-def debug_routes():
-    """Return a plain-text list of registered Flask routes for debugging.
-    Returns:
-        str: Preformatted routes list.
-    """
-    routes = sorted(
-        f"{rule.endpoint:35} {rule.rule}"
-        for rule in app.url_map.iter_rules()
-    )
-    return "<pre>" + "\n".join(routes) + "</pre>"
+def _is_login_refused(user: dict) -> bool:
+    """Return True when account lock, disable, or HR termination blocks login."""
+    hr_file = (app.config.get("LOADED_CONFIG") or {}).get("core", {}).get("hr_file")
+    return is_login_blocked(user, hr_file)
 
 @app.route("/api/v1/me", methods=["GET"])
 @api_key_required("*")
