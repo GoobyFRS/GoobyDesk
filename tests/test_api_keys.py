@@ -21,12 +21,13 @@ from local_handlers.auth_decorators import (
     resolve_employee_roles,
     roles_satisfy,
 )
-from storage.api_key_store import MAX_ACTIVE_KEYS, ApiKeyLimitError, ApiKeyStore
+from storage.api_key_store import DEFAULT_MAX_ACTIVE_KEYS, ApiKeyLimitError, ApiKeyStore
 
 CONCURRENCY_TIMEOUT_SECONDS = 60
 ROTATION_ATTEMPTS = 8
 RACE_ROUNDS = 20
 PROCESS_JOIN_SECONDS = 60
+RACE_KEY_LIMIT = 10
 
 
 def build_key_record(name: str, owner: str = "employee-uuid-1") -> dict:
@@ -60,7 +61,7 @@ def create_keys_in_process(key_path: str, owner: str, records: list, barrier) ->
     """Add records through a new store each time, after all workers are ready."""
     barrier.wait(timeout=PROCESS_JOIN_SECONDS)
     for record in records:
-        ApiKeyStore(key_path).add({**record, "employee_uuid": owner, "created_by_uuid": owner})
+        ApiKeyStore(key_path, max_active_keys=RACE_KEY_LIMIT).add({**record, "employee_uuid": owner, "created_by_uuid": owner})
 
 
 def revoke_key_in_process(key_path: str, key_id: str, barrier) -> None:
@@ -514,7 +515,7 @@ class ApiKeyTests(unittest.TestCase):
             duplicate.get_data(as_text=True),
         )
 
-        for index in range(9):
+        for index in range(DEFAULT_MAX_ACTIVE_KEYS - 1):
             self._create_key(name=f"Key {index}")
         overflow = self.client.post(
             "/account/api-keys",
@@ -522,10 +523,10 @@ class ApiKeyTests(unittest.TestCase):
         )
         self.assertEqual(overflow.status_code, 400)
         self.assertIn(
-            "maximum of 10 active API keys",
+            f"maximum of {DEFAULT_MAX_ACTIVE_KEYS} active API keys",
             overflow.get_data(as_text=True),
         )
-        self.assertEqual(len(self._read_json(self.api_key_file)), 10)
+        self.assertEqual(len(self._read_json(self.api_key_file)), DEFAULT_MAX_ACTIVE_KEYS)
 
     def _create_while_another_request_adds(self, competing_name: str, name: str):
         """Submit a create request while another one adds a key mid-request."""
@@ -544,14 +545,96 @@ class ApiKeyTests(unittest.TestCase):
                 data={"name": name, "expiry_days": "90", "csrf_token": csrf_token},
             )
 
+    def _post_create(self, name: str):
+        self._set_session()
+        self.client.get("/account/api-keys")
+        with self.client.session_transaction() as session:
+            csrf_token = session["api_key_csrf_token"]
+        return self.client.post(
+            "/account/api-keys",
+            data={"name": name, "expiry_days": "90", "csrf_token": csrf_token},
+        )
+
+    def _set_core_setting(self, value) -> None:
+        self.app.config["LOADED_CONFIG"]["core"]["max_api_keys_per_user"] = value
+
+    def test_configured_limit_changes_enforced_limit_and_message(self) -> None:
+        for configured in (5, "5"):
+            self._write_json(self.api_key_file, [])
+            self._set_core_setting(configured)
+            for index in range(5):
+                self.assertEqual(self._post_create(f"Key {index}").status_code, 200)
+            response = self._post_create("Overflow")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("maximum of 5 active API keys", response.get_data(as_text=True))
+            self.assertEqual(len(self._read_json(self.api_key_file)), 5)
+
+    def test_missing_setting_uses_default_without_warning(self) -> None:
+        with self.assertNoLogs("goobydesk.api_keys", level="WARNING"):
+            self._post_create("First")
+        self.assertEqual(
+            self.key_store.max_active_keys,
+            DEFAULT_MAX_ACTIVE_KEYS,
+        )
+
+    def test_invalid_setting_uses_default_and_logs_warning(self) -> None:
+        for invalid in (0, -2, True, False, "abc", "0", "-1", 2.5, [], None):
+            self._write_json(self.api_key_file, [])
+            self._set_core_setting(invalid)
+            with self.assertLogs("goobydesk.api_keys", level="WARNING"):
+                for index in range(DEFAULT_MAX_ACTIVE_KEYS):
+                    self.assertEqual(self._post_create(f"Key {index}").status_code, 200)
+                response = self._post_create("Overflow")
+            self.assertEqual(response.status_code, 400, invalid)
+            self.assertIn(
+                f"maximum of {DEFAULT_MAX_ACTIVE_KEYS} active API keys",
+                response.get_data(as_text=True),
+            )
+
+    def test_store_rejects_invalid_limit(self) -> None:
+        for invalid in (0, -1, True, "3", 1.5):
+            with self.assertRaises(ValueError):
+                ApiKeyStore(self.api_key_file, max_active_keys=invalid)
+
+    def test_over_limit_user_can_authenticate_rotate_and_revoke_but_not_create(self) -> None:
+        over_limit = ApiKeyStore(self.api_key_file, max_active_keys=6)
+        records = [self._build_record(f"Key {index}") for index in range(6)]
+        for _, record in records:
+            over_limit.add(record)
+        self._set_core_setting(3)
+
+        plaintext, first = records[0]
+        self.assertEqual(
+            self.app.test_client().get(
+                "/api/v1/tickets",
+                headers={"Authorization": f"Bearer {plaintext}"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self._post_create("Overflow").status_code, 400)
+        with self.client.session_transaction() as session:
+            csrf_token = session["api_key_csrf_token"]
+        rotated = self.client.post(
+            f"/account/api-keys/{first['key_id']}/rotate",
+            data={"csrf_token": csrf_token},
+        )
+        self.assertEqual(rotated.status_code, 200)
+        _, second = records[1]
+        revoked = self.client.post(
+            f"/account/api-keys/{second['key_id']}/revoke",
+            data={"csrf_token": csrf_token},
+        )
+        self.assertEqual(revoked.status_code, 302)
+        self.assertEqual(len(self._read_json(self.api_key_file)), 5)
+
     def test_simultaneous_create_cannot_exceed_limit(self) -> None:
-        for index in range(MAX_ACTIVE_KEYS - 1):
+        for index in range(DEFAULT_MAX_ACTIVE_KEYS - 1):
             self._create_key(name=f"Key {index}")
         response = self._create_while_another_request_adds("Competing", "Overflow")
 
         self.assertEqual(response.status_code, 400)
         names = [record["name"] for record in self._read_json(self.api_key_file)]
-        self.assertEqual(len(names), MAX_ACTIVE_KEYS)
+        self.assertEqual(len(names), DEFAULT_MAX_ACTIVE_KEYS)
         self.assertNotIn("Overflow", names)
 
     def test_simultaneous_create_cannot_duplicate_name(self) -> None:
@@ -574,15 +657,15 @@ class ApiKeyTests(unittest.TestCase):
             results = list(executor.map(try_to_add, names))
 
         stored_names = [record["name"] for record in self._read_json(self.api_key_file)]
-        self.assertEqual(results.count(True), MAX_ACTIVE_KEYS)
-        self.assertEqual(len(stored_names), MAX_ACTIVE_KEYS)
-        self.assertEqual(len(set(stored_names)), MAX_ACTIVE_KEYS)
+        self.assertEqual(results.count(True), DEFAULT_MAX_ACTIVE_KEYS)
+        self.assertEqual(len(stored_names), DEFAULT_MAX_ACTIVE_KEYS)
+        self.assertEqual(len(set(stored_names)), DEFAULT_MAX_ACTIVE_KEYS)
 
     def test_limits_ignore_expired_keys_and_other_owners(self) -> None:
         _, expired = self._build_record(expires_at="2020-01-01T00:00:00Z")
         others = [
             {**self._build_record(name=f"Other {index}")[1], "employee_uuid": "employee-uuid-2"}
-            for index in range(MAX_ACTIVE_KEYS)
+            for index in range(DEFAULT_MAX_ACTIVE_KEYS)
         ]
         self._write_json(self.api_key_file, [expired, *others])
         _, record = self._build_record(name="Test key")
@@ -591,15 +674,15 @@ class ApiKeyTests(unittest.TestCase):
     def test_revoke_racing_with_creates_loses_nothing(self) -> None:
         owners = [f"owner-{index}" for index in range(4)]
         victim = build_key_record("Victim")
-        self.assertTrue(ApiKeyStore(self.api_key_file).add(victim))
+        self.assertTrue(ApiKeyStore(self.api_key_file, max_active_keys=RACE_KEY_LIMIT).add(victim))
         created = [
             build_key_record(f"Key {index}", owner)
             for owner in owners
             for index in range(5)
         ]
-        operations = [lambda: ApiKeyStore(self.api_key_file).revoke(victim["key_id"])]
+        operations = [lambda: ApiKeyStore(self.api_key_file, max_active_keys=RACE_KEY_LIMIT).revoke(victim["key_id"])]
         operations += [
-            (lambda record=record: ApiKeyStore(self.api_key_file).add(record))
+            (lambda record=record: ApiKeyStore(self.api_key_file, max_active_keys=RACE_KEY_LIMIT).add(record))
             for record in created
         ]
         results = run_overlapping(operations)

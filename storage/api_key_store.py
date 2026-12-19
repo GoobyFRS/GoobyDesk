@@ -23,7 +23,7 @@ ACTIVE_RECORD_FIELDS = frozenset({
 KEY_ID_PATTERN = re.compile(r"^[0-9a-f]{12}$")
 KEY_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 EXPIRY_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-MAX_ACTIVE_KEYS = 10
+DEFAULT_MAX_ACTIVE_KEYS = 3
 
 
 class ApiKeyLimitError(ValueError):
@@ -37,7 +37,29 @@ class ApiKeyStore:
     Every mutation runs under the store lock and rewrites the file atomically.
     """
 
-    def __init__(self, file_path: str | Path) -> None:
+    def __init__(
+        self,
+        file_path: str | Path,
+        max_active_keys: int = DEFAULT_MAX_ACTIVE_KEYS,
+    ) -> None:
+        """Create a store.
+
+        Args:
+            file_path: Location of the JSON key file.
+            max_active_keys: Active keys one owner may hold. Only creation is
+                limited; keys over the limit keep working and can be rotated
+                or revoked.
+
+        Raises:
+            ValueError: The limit is not a positive integer.
+        """
+        if (
+            isinstance(max_active_keys, bool)
+            or not isinstance(max_active_keys, int)
+            or max_active_keys < 1
+        ):
+            raise ValueError("max_active_keys must be a positive integer.")
+        self.max_active_keys = max_active_keys
         self.store = JsonStore(
             file_path=file_path,
             default_factory=list,
@@ -161,9 +183,9 @@ class ApiKeyStore:
             if record.get("employee_uuid") == new_record["employee_uuid"]
             and self._is_unexpired(record, current_time)
         ]
-        if len(owner_records) >= MAX_ACTIVE_KEYS:
+        if len(owner_records) >= self.max_active_keys:
             raise ApiKeyLimitError(
-                f"The maximum of {MAX_ACTIVE_KEYS} active API keys has been reached."
+                f"The maximum of {self.max_active_keys} active API keys has been reached."
             )
         new_name = new_record["name"].lower()
         if any(str(record.get("name") or "").lower() == new_name for record in owner_records):
