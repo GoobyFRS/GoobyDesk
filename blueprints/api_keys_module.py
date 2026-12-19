@@ -32,12 +32,11 @@ from local_handlers.auth_decorators import (
     ROLE_ADMIN,
     role_required,
 )
-from storage.api_key_store import ApiKeyStore
+from storage.api_key_store import ApiKeyLimitError, ApiKeyStore
 from storage.employee_store import EmployeeStore
 
 
 API_KEY_NAME_PATTERN = re.compile(r"^[A-Za-z0-9 ._-]{3,64}$")
-MAX_ACTIVE_KEYS = 10
 API_KEY_LOGGER = logging.getLogger("goobydesk.api_keys")
 
 api_keys_module_bp = Blueprint(
@@ -191,22 +190,6 @@ def create_api_key():
         return _render_create_error("Expiry must be 30, 90, or 365 days.")
 
     key_store = _get_api_key_store()
-    active_owner_keys = [
-        record
-        for record in key_store.load_all()
-        if record.get("employee_uuid") == employee_uuid
-    ]
-    if len(active_owner_keys) >= MAX_ACTIVE_KEYS:
-        return _render_create_error("The maximum of 10 active API keys has been reached.")
-
-    lowered_name = name.lower()
-    if any(
-        isinstance(record.get("name"), str)
-        and record.get("name").lower() == lowered_name
-        for record in active_owner_keys
-    ):
-        return _render_create_error("An active API key with that name already exists.")
-
     for _ in range(100):
         plaintext, key_id, key_hash = generate_api_key()
         created_at = format_utc(_utc_now())
@@ -220,7 +203,11 @@ def create_api_key():
             "created_by_uuid": employee_uuid,
             "expires_at": expires_at,
         }
-        if key_store.add(record):
+        try:
+            was_added = key_store.add(record)
+        except ApiKeyLimitError as exc:
+            return _render_create_error(str(exc))
+        if was_added:
             break
     else:
         return _render_create_error("Could not allocate a unique API-key ID.")

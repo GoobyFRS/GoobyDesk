@@ -23,6 +23,11 @@ ACTIVE_RECORD_FIELDS = frozenset({
 KEY_ID_PATTERN = re.compile(r"^[0-9a-f]{12}$")
 KEY_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 EXPIRY_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+MAX_ACTIVE_KEYS = 10
+
+
+class ApiKeyLimitError(ValueError):
+    """Raised when a new key would break the owner's limits; safe to show users."""
 
 
 class ApiKeyStore:
@@ -58,7 +63,12 @@ class ApiKeyStore:
     def add(self, record: dict[str, Any]) -> bool:
         """Persist a new active key record unless its key ID already exists.
 
+        The owner's limits are checked under the same lock as the insert, so
+        simultaneous requests cannot exceed them.
+
         Raises:
+            ApiKeyLimitError: The owner has too many active keys, or already
+                uses the name.
             ValueError: The record has unrecognized, missing, or malformed fields.
         """
         validated = _validate_record(record)
@@ -68,6 +78,7 @@ class ApiKeyStore:
             records = self._read_records()
             if any(item.get("key_id") == validated["key_id"] for item in records):
                 return False
+            self._check_owner_limits(records, validated)
             records.append(validated)
             self._persist(records)
             return True
@@ -136,6 +147,27 @@ class ApiKeyStore:
             for record in records
             if self._is_unexpired(record, current_time)
         ])
+
+    def _check_owner_limits(
+        self,
+        records: list[dict[str, Any]],
+        new_record: dict[str, Any],
+    ) -> None:
+        """Raise ApiKeyLimitError when the owner may not add this key."""
+        current_time = _utc_now()
+        owner_records = [
+            record
+            for record in records
+            if record.get("employee_uuid") == new_record["employee_uuid"]
+            and self._is_unexpired(record, current_time)
+        ]
+        if len(owner_records) >= MAX_ACTIVE_KEYS:
+            raise ApiKeyLimitError(
+                f"The maximum of {MAX_ACTIVE_KEYS} active API keys has been reached."
+            )
+        new_name = new_record["name"].lower()
+        if any(str(record.get("name") or "").lower() == new_name for record in owner_records):
+            raise ApiKeyLimitError("An active API key with that name already exists.")
 
     @staticmethod
     def _is_unexpired(record: dict[str, Any], current_time: datetime) -> bool:
