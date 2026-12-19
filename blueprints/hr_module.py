@@ -13,7 +13,7 @@ import io
 import json
 from datetime import datetime, timedelta
 
-from flask import Blueprint, Response, current_app, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
@@ -193,7 +193,7 @@ def _apply_role_change(employee: dict, auth_record: dict | None, form: dict) -> 
         form: Submitted form values.
 
     Returns:
-        True when the auth record was changed and must be saved.
+        True when the access role was changed.
 
     Raises:
         ValueError: The requested role does not exist.
@@ -206,14 +206,9 @@ def _apply_role_change(employee: dict, auth_record: dict | None, form: dict) -> 
 
     _require_assignable_role(requested_role, current_roles)
     employee.setdefault("access", {})["role"] = requested_role
-    logger.warning(
-        "HR MODULE - Access role changed actor=%s target_employee_id=%s old_roles=%s new_role=%s",
-        _pseudonymize_actor(session.get("technician")), employee.get("employee_id"),
-        current_roles, requested_role)
-    if auth_record is None:
-        return False
-    auth_record["roles"], auth_record["role"] = _map_hr_role_to_auth_payload(requested_role)
-    auth_record["updated"] = _build_timestamp()
+    if auth_record is not None:
+        auth_record["roles"], auth_record["role"] = _map_hr_role_to_auth_payload(requested_role)
+        auth_record["updated"] = _build_timestamp()
     return True
 
 def _render_employee_form(employee: dict | None = None, error: str | None = None):
@@ -679,16 +674,20 @@ def _edit_employee(uuid: str):
     auth_employees = auth_store.load_all()
     auth_record = _find_auth_employee_by_uuid(auth_employees, employee["uuid"])
     try:
-        auth_changed = _apply_role_change(employee, auth_record, form)
+        role_changed = _apply_role_change(employee, auth_record, form)
     except RoleAssignmentError as exc:
         return _render_employee_form(employee, str(exc)), 403
     except ValueError as exc:
         return _render_employee_form(employee, str(exc)), 400
 
     _update_employee_record(employee, form)
-    if auth_changed:
+    if role_changed and auth_record is not None:
         auth_store.save_all(auth_employees)
     store.save_all(employees)
+    if role_changed:
+        logger.warning(
+            "HR MODULE - Access role changed actor=%s uuid=%s",
+            _pseudonymize_actor(session.get("technician")), uuid)
     flash(f"Employee {employee.get('employee_id', uuid)} updated.", "success")
     return redirect(url_for("hr_module.employee_profile", uuid=employee["uuid"]))
 
@@ -805,7 +804,7 @@ def _add_employee_note(uuid: str):
         return ("Employee not found.", 404)
 
     store.save_all(employees)
-    return ({"message": "Note added successfully.", "note": note_record}, 200)
+    return jsonify({"message": "Note added successfully.", "note": note_record}), 200
 
 # Create New Employee Route
 @hr_module_bp.route("/employee/submit-new", methods=["GET", "POST"])
