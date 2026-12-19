@@ -35,8 +35,17 @@ A single employee may hold multiple roles; roles are stored as a list on the emp
 | HR (`hr_module.py`) | Dashboard, new/edit employee | `hr_technician` |
 | HR (`hr_module.py`) | Reset employee password | `admin` |
 | Reports (`reports_module.py`) | Dashboard, CSV export | `*` (any authenticated user) |
+| Tech Profiles (`tech_profiles_module.py`) | Own profile, password change, API key create/rotate/revoke | `*` (any authenticated user), owner only |
+| Tech Profiles (`tech_profiles_module.py`) | View another user's profile, revoke their API keys | `admin` |
 
-Because Admins and Managers bypass explicit role checks, they can access every module above regardless of the table.
+Because Admins and Managers bypass explicit role checks, they can access every module above regardless of the table, except Tech Profiles: those routes check ownership. Managers get no special access to other users' profiles.
+
+### Tech Profiles
+
+- Every request reloads the signed-in employee's auth record and HR access status; locked, disabled, or terminated accounts get 403, and API-key bearer headers are rejected.
+- Admins may view another user's profile and revoke their API keys. They cannot change that user's password or create or rotate their keys (403). Non-admins requesting another user's profile get 404.
+- New passwords must be 12 to 48 characters and at most 72 bytes when UTF-8 encoded (the bcrypt limit), and must differ from the current password.
+- Changing a password does not end other sessions or revoke API keys.
 
 ## Session Fields
 
