@@ -104,6 +104,10 @@
         <p><strong>{{ field.label }}:</strong> —</p>
     {% elif field.kind in ['url', 'github_url'] and value is string and value.lower().startswith(('https://', 'http://')) %}
         <p><strong>{{ field.label }}:</strong> <a href="{{ value }}" target="_blank" rel="noopener noreferrer">{{ value }}</a></p>
+    {% elif field.kind == 'enum' %}
+        <p><strong>{{ field.label }}:</strong>
+            {%- for choice, label in field.choices if choice == value %} {{ label }}{% else %} {{ value | replace('_', ' ') | title }}{% endfor -%}
+        </p>
     {% else %}
         <p><strong>{{ field.label }}:</strong> {{ value }}</p>
     {% endif %}

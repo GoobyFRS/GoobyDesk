@@ -79,7 +79,7 @@
                                     {% endif %}
                                 </td>
                                 <td>{{ service.get('service_name') or '—' }}</td>
-                                <td>{{ service.get('service_type') or '—' }}</td>
+                                <td>{{ (service.get('service_type') or '—') | replace('_', ' ') | title }}</td>
                                 <td>
                                     {% set health = service.get('service_status') or 'unknown' %}
                                     {% if health == 'operational' %}
@@ -112,7 +112,7 @@
                                         {% set prov_class = 'secondary' %}
                                     {% endif %}
                                     <span class="badge badge-{{ prov_class }}">
-                                        {{ prov_status }}
+                                        {{ prov_status | replace('_', ' ') | title }}
                                     </span>
                                 </td>
                                 <td>{{ service.get('customer_id') or '—' }}</td>

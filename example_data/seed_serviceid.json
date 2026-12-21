@@ -23,6 +23,7 @@
         "region": "SEA",
         "cluster_id": "SEA-MC",
         "node_id": "SEA-MC-03",
+        "firewall_id": "",
         "allocated_cpu_cores": 2.0,
         "allocated_ram_mb": 4096,
         "allocated_disk_gb": 50,
