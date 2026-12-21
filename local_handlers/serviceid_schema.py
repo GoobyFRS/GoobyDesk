@@ -158,6 +158,7 @@ SECTIONS = (
             FieldSpec("region", "Region ID", "text"),
             FieldSpec("cluster_id", "Cluster ID", "text"),
             FieldSpec("node_id", "Node ID", "text"),
+            FieldSpec("firewall_id", "Firewall ID", "text"),
             FieldSpec("allocated_cpu_cores", "Allocated CPU Cores", "float",
                       min_value=0, max_value=1024, legacy_aliases=("cpu_cores",)),
             FieldSpec("allocated_ram_mb", "Allocated RAM (MB)", "int",
