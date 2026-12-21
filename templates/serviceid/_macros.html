@@ -68,7 +68,7 @@
             >
         {% else %}
             <input
-                type="{{ 'password' if field.kind == 'secret' else 'email' if field.kind == 'email' else 'text' }}"
+                type="{{ 'password' if field.kind == 'secret' else 'email' if field.kind == 'email' else 'url' if field.kind in ['url', 'github_url'] else 'text' }}"
                 id="{{ input_id }}"
                 name="{{ field.key }}" value="{% if field.kind != 'secret' %}{{ current_value }}{% endif %}"
                 maxlength="{{ field.max_length }}"
@@ -102,6 +102,8 @@
         <p><strong>{{ field.label }}:</strong> {{ value | join(', ') if value else '—' }}</p>
     {% elif value in [none, ''] %}
         <p><strong>{{ field.label }}:</strong> —</p>
+    {% elif field.kind in ['url', 'github_url'] and value is string and value.lower().startswith(('https://', 'http://')) %}
+        <p><strong>{{ field.label }}:</strong> <a href="{{ value }}" target="_blank" rel="noopener noreferrer">{{ value }}</a></p>
     {% else %}
         <p><strong>{{ field.label }}:</strong> {{ value }}</p>
     {% endif %}
