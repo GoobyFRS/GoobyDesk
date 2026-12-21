@@ -48,6 +48,7 @@ class AppProfileSpec:
     fields: tuple[FieldSpec, ...]
 
 
+GITHUB_HOSTS = frozenset({"github.com", "www.github.com"})
 SERVICE_TYPE_CHOICES = (
     ("application_server", "Application Server"),
     ("game_server", "Game Server"),
@@ -179,6 +180,8 @@ SECTIONS = (
             FieldSpec("allocated_ports", "Allocated Ports", "ports"),
             FieldSpec("homepage_url", "Homepage URL", "url", max_length=2048),
             FieldSpec("management_url", "Management URL", "url", max_length=2048),
+            FieldSpec("github_repo_url", "GitHub Repository", "github_url",
+                      max_length=2048),
         ),
     ),
     SectionSpec(
@@ -669,6 +672,24 @@ def _validate_url(value: str) -> str:
     return value
 
 
+def _validate_github_url(value: str) -> str:
+    """Validate an HTTPS URL that points at a github.com repository."""
+    parsed = urlparse(value)
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or hostname not in GITHUB_HOSTS
+        or parsed.username
+        or parsed.password
+        or parsed.port
+    ):
+        raise ValueError("must be an HTTPS github.com URL")
+    path_parts = [part for part in parsed.path.split("/") if part]
+    if len(path_parts) < 2:
+        raise ValueError("must include the repository owner and name")
+    return value
+
+
 def _clean_field(field: FieldSpec, value: Any) -> Any:
     """Clean and validate one field value."""
     if field.kind in {"ports", "tags", "bool", "profile"}:
@@ -707,6 +728,8 @@ def _clean_field(field: FieldSpec, value: Any) -> Any:
         ipaddress.IPv6Address(cleaned)
     if field.kind == "url" and cleaned:
         cleaned = _validate_url(cleaned)
+    if field.kind == "github_url" and cleaned:
+        cleaned = _validate_github_url(cleaned)
     if field.kind == "hostname" and cleaned:
         if not _HOSTNAME_PATTERN.fullmatch(cleaned):
             raise ValueError("must be a valid hostname")
