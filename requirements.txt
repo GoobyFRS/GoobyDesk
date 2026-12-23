@@ -28,6 +28,6 @@ requests==2.34.2
 s3transfer==0.19.4
 setuptools==84.2.1
 six==1.17.0
-urllib3==2.8.0
+urllib3==2.8.1
 Werkzeug==3.1.9
 wheel==0.48.0
