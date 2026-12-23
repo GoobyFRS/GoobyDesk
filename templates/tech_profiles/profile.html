@@ -86,11 +86,11 @@
                     <table class="table">
                         <thead>
                             <tr>
-                                <th>Name</th>
-                                <th>Key ID</th>
-                                <th>Created</th>
-                                <th>Expires</th>
-                                <th>Actions</th>
+                                <th scope="col">Name</th>
+                                <th scope="col">Key ID</th>
+                                <th scope="col">Created</th>
+                                <th scope="col">Expires</th>
+                                <th scope="col">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -100,7 +100,7 @@
                                 <td>{{ api_key.key_id }}</td>
                                 <td>{{ api_key.created_at }}</td>
                                 <td>{{ api_key.expires_at }}</td>
-                                <td>
+                                <td class="table-actions">
                                     {% if is_owner %}
                                     <form
                                         method="post"

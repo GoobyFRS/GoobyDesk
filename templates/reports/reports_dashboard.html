@@ -84,29 +84,31 @@
                     <h3>Status Breakdown</h3>
                 </div>
                 <div class="card-body">
-                    <table class="table">
-                        <caption class="sr-only">Ticket counts grouped by status</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Status</th>
-                                <th scope="col">Count</th>
-                                <th scope="col">Percentage</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for status, count in status_counts.items() %}
-                            <tr>
-                                <td>
-                                    <span class="badge badge-{% if status == 'new' %}info{% elif status == 'in_progress' %}warning{% elif status == 'resolved' %}success{% elif status == 'cancelled' %}secondary{% else %}primary{% endif %}">
-                                        {{ status | replace('_', ' ') | title }}
-                                    </span>
-                                </td>
-                                <td>{{ count }}</td>
-                                <td>{% if total_tickets > 0 %}{{ "%.1f"|format(count / total_tickets * 100) }}%{% else %}0%{% endif %}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Ticket counts grouped by status</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Count</th>
+                                    <th scope="col">Percentage</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for status, count in status_counts.items() %}
+                                <tr>
+                                    <td>
+                                        <span class="badge badge-{% if status == 'new' %}info{% elif status == 'in_progress' %}warning{% elif status == 'resolved' %}success{% elif status == 'cancelled' %}secondary{% else %}primary{% endif %}">
+                                            {{ status | replace('_', ' ') | title }}
+                                        </span>
+                                    </td>
+                                    <td>{{ count }}</td>
+                                    <td>{% if total_tickets > 0 %}{{ "%.1f"|format(count / total_tickets * 100) }}%{% else %}0%{% endif %}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
@@ -116,37 +118,39 @@
                     <h3>Tickets Created</h3>
                 </div>
                 <div class="card-body">
-                    <table class="table">
-                        <caption class="sr-only">Tickets created by time period</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Time Period</th>
-                                <th scope="col">Count</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td>Last 7 Days</td>
-                                <td><strong>{{ time_buckets.last_7_days }}</strong></td>
-                            </tr>
-                            <tr>
-                                <td>Last 14 Days</td>
-                                <td>{{ time_buckets.last_14_days }}</td>
-                            </tr>
-                            <tr>
-                                <td>Last 30 Days</td>
-                                <td>{{ time_buckets.last_30_days }}</td>
-                            </tr>
-                            <tr>
-                                <td>Last 60 Days</td>
-                                <td>{{ time_buckets.last_60_days }}</td>
-                            </tr>
-                            <tr>
-                                <td>Last 90 Days</td>
-                                <td>{% if time_buckets.last_90_days %}{{ time_buckets.last_90_days }}{% else %}&mdash;{% endif %}</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Tickets created by time period</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Time Period</th>
+                                    <th scope="col">Count</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Last 7 Days</td>
+                                    <td><strong>{{ time_buckets.last_7_days }}</strong></td>
+                                </tr>
+                                <tr>
+                                    <td>Last 14 Days</td>
+                                    <td>{{ time_buckets.last_14_days }}</td>
+                                </tr>
+                                <tr>
+                                    <td>Last 30 Days</td>
+                                    <td>{{ time_buckets.last_30_days }}</td>
+                                </tr>
+                                <tr>
+                                    <td>Last 60 Days</td>
+                                    <td>{{ time_buckets.last_60_days }}</td>
+                                </tr>
+                                <tr>
+                                    <td>Last 90 Days</td>
+                                    <td>{% if time_buckets.last_90_days %}{{ time_buckets.last_90_days }}{% else %}&mdash;{% endif %}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -159,23 +163,25 @@
                 </div>
                 <div class="card-body">
                     {% if queue_counts %}
-                    <table class="table">
-                        <caption class="sr-only">Active ticket counts by queue</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Queue</th>
-                                <th scope="col">Active Tickets</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for queue, count in queue_counts.items() %}
-                            <tr>
-                                <td>{{ queue | title }}</td>
-                                <td>{{ count }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Active ticket counts by queue</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Queue</th>
+                                    <th scope="col">Active Tickets</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for queue, count in queue_counts.items() %}
+                                <tr>
+                                    <td>{{ queue | title }}</td>
+                                    <td>{{ count }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                     {% else %}
                     <p class="text-muted">No active tickets</p>
                     {% endif %}
@@ -188,39 +194,41 @@
                     <h3>Active Tickets by Impact</h3>
                 </div>
                 <div class="card-body">
-                    <table class="table">
-                        <caption class="sr-only">Active ticket counts by impact level</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Impact Level</th>
-                                <th scope="col">Count</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><span class="badge badge-danger">Critical</span></td>
-                                <td>{{ impact_counts.critical }}</td>
-                            </tr>
-                            <tr>
-                                <td><span class="badge badge-warning">High</span></td>
-                                <td>{{ impact_counts.high }}</td>
-                            </tr>
-                            <tr>
-                                <td><span class="badge badge-info">Medium</span></td>
-                                <td>{{ impact_counts.medium }}</td>
-                            </tr>
-                            <tr>
-                                <td><span class="badge badge-secondary">Low</span></td>
-                                <td>{{ impact_counts.low }}</td>
-                            </tr>
-                            {% if 'unspecified' in impact_counts %}
-                            <tr>
-                                <td><span class="badge badge-secondary">Unspecified</span></td>
-                                <td>{{ impact_counts.unspecified }}</td>
-                            </tr>
-                            {% endif %}
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Active ticket counts by impact level</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Impact Level</th>
+                                    <th scope="col">Count</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><span class="badge badge-danger">Critical</span></td>
+                                    <td>{{ impact_counts.critical }}</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge badge-warning">High</span></td>
+                                    <td>{{ impact_counts.high }}</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge badge-info">Medium</span></td>
+                                    <td>{{ impact_counts.medium }}</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge badge-secondary">Low</span></td>
+                                    <td>{{ impact_counts.low }}</td>
+                                </tr>
+                                {% if 'unspecified' in impact_counts %}
+                                <tr>
+                                    <td><span class="badge badge-secondary">Unspecified</span></td>
+                                    <td>{{ impact_counts.unspecified }}</td>
+                                </tr>
+                                {% endif %}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -233,23 +241,25 @@
                 </div>
                 <div class="card-body">
                     {% if source_counts %}
-                    <table class="table">
-                        <caption class="sr-only">Ticket counts by source channel</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Source</th>
-                                <th scope="col">Count</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for source, count in source_counts.items() %}
-                            <tr>
-                                <td>{{ source | title }}</td>
-                                <td>{{ count }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Ticket counts by source channel</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Source</th>
+                                    <th scope="col">Count</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for source, count in source_counts.items() %}
+                                <tr>
+                                    <td>{{ source | title }}</td>
+                                    <td>{{ count }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                     {% else %}
                     <p class="text-muted">No tickets found</p>
                     {% endif %}
@@ -262,33 +272,35 @@
                     <h3>Resolution Statistics</h3>
                 </div>
                 <div class="card-body">
-                    <table class="table">
-                        <caption class="sr-only">Resolution time statistics</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Metric</th>
-                                <th scope="col">Value</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td>Total Resolved</td>
-                                <td>{{ resolution_stats.total_resolved }}</td>
-                            </tr>
-                            <tr>
-                                <td>Average Resolution Time</td>
-                                <td>{% if resolution_stats.avg_resolution_hours %}{{ "%.1f"|format(resolution_stats.avg_resolution_hours) }} hours{% else %}&mdash;{% endif %}</td>
-                            </tr>
-                            <tr>
-                                <td>Fastest Resolution</td>
-                                <td>{% if resolution_stats.min_resolution_hours %}{{ "%.1f"|format(resolution_stats.min_resolution_hours) }} hours{% else %}&mdash;{% endif %}</td>
-                            </tr>
-                            <tr>
-                                <td>Slowest Resolution</td>
-                                <td>{% if resolution_stats.max_resolution_hours %}{{ "%.1f"|format(resolution_stats.max_resolution_hours) }} hours{% else %}&mdash;{% endif %}</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Resolution time statistics</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Metric</th>
+                                    <th scope="col">Value</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Total Resolved</td>
+                                    <td>{{ resolution_stats.total_resolved }}</td>
+                                </tr>
+                                <tr>
+                                    <td>Average Resolution Time</td>
+                                    <td>{% if resolution_stats.avg_resolution_hours %}{{ "%.1f"|format(resolution_stats.avg_resolution_hours) }} hours{% else %}&mdash;{% endif %}</td>
+                                </tr>
+                                <tr>
+                                    <td>Fastest Resolution</td>
+                                    <td>{% if resolution_stats.min_resolution_hours %}{{ "%.1f"|format(resolution_stats.min_resolution_hours) }} hours{% else %}&mdash;{% endif %}</td>
+                                </tr>
+                                <tr>
+                                    <td>Slowest Resolution</td>
+                                    <td>{% if resolution_stats.max_resolution_hours %}{{ "%.1f"|format(resolution_stats.max_resolution_hours) }} hours{% else %}&mdash;{% endif %}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -343,29 +355,31 @@
                     <h3>Changes by Status</h3>
                 </div>
                 <div class="card-body">
-                    <table class="table">
-                        <caption class="sr-only">Change counts grouped by status</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Status</th>
-                                <th scope="col">Count</th>
-                                <th scope="col">Percentage</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for status, count in change_status_counts.items() %}
-                            <tr>
-                                <td>
-                                    <span class="badge badge-{% if status == 'Completed' %}success{% elif status == 'InProgress' %}warning{% elif status == 'Cancelled' %}secondary{% else %}info{% endif %}">
-                                        {{ status }}
-                                    </span>
-                                </td>
-                                <td>{{ count }}</td>
-                                <td>{% if total_changes > 0 %}{{ "%.1f"|format(count / total_changes * 100) }}%{% else %}0%{% endif %}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Change counts grouped by status</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Count</th>
+                                    <th scope="col">Percentage</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for status, count in change_status_counts.items() %}
+                                <tr>
+                                    <td>
+                                        <span class="badge badge-{% if status == 'Completed' %}success{% elif status == 'InProgress' %}warning{% elif status == 'Cancelled' %}secondary{% else %}info{% endif %}">
+                                            {{ status }}
+                                        </span>
+                                    </td>
+                                    <td>{{ count }}</td>
+                                    <td>{% if total_changes > 0 %}{{ "%.1f"|format(count / total_changes * 100) }}%{% else %}0%{% endif %}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
@@ -375,38 +389,40 @@
                     <h3>Changes by Risk Level</h3>
                 </div>
                 <div class="card-body">
-                    <table class="table">
-                        <caption class="sr-only">Change counts grouped by risk level</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Risk Level</th>
-                                <th scope="col">Count</th>
-                                <th scope="col">Percentage</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><span class="badge badge-danger">High</span></td>
-                                <td>{{ change_risk_counts.High }}</td>
-                                <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.High / total_changes * 100) }}%{% else %}0%{% endif %}</td>
-                            </tr>
-                            <tr>
-                                <td><span class="badge badge-warning">Medium</span></td>
-                                <td>{{ change_risk_counts.Medium }}</td>
-                                <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.Medium / total_changes * 100) }}%{% else %}0%{% endif %}</td>
-                            </tr>
-                            <tr>
-                                <td><span class="badge badge-info">Low</span></td>
-                                <td>{{ change_risk_counts.Low }}</td>
-                                <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.Low / total_changes * 100) }}%{% else %}0%{% endif %}</td>
-                            </tr>
-                            <tr>
-                                <td><span class="badge badge-secondary">None</span></td>
-                                <td>{{ change_risk_counts.None }}</td>
-                                <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.None / total_changes * 100) }}%{% else %}0%{% endif %}</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <caption class="sr-only">Change counts grouped by risk level</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Risk Level</th>
+                                    <th scope="col">Count</th>
+                                    <th scope="col">Percentage</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><span class="badge badge-danger">High</span></td>
+                                    <td>{{ change_risk_counts.High }}</td>
+                                    <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.High / total_changes * 100) }}%{% else %}0%{% endif %}</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge badge-warning">Medium</span></td>
+                                    <td>{{ change_risk_counts.Medium }}</td>
+                                    <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.Medium / total_changes * 100) }}%{% else %}0%{% endif %}</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge badge-info">Low</span></td>
+                                    <td>{{ change_risk_counts.Low }}</td>
+                                    <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.Low / total_changes * 100) }}%{% else %}0%{% endif %}</td>
+                                </tr>
+                                <tr>
+                                    <td><span class="badge badge-secondary">None</span></td>
+                                    <td>{{ change_risk_counts.None }}</td>
+                                    <td>{% if total_changes > 0 %}{{ "%.1f"|format(change_risk_counts.None / total_changes * 100) }}%{% else %}0%{% endif %}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>

@@ -64,44 +64,46 @@
                 </div>
             </div>
             <div class="card-body">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th scope="col">Customer ID</th>
-                            <th scope="col">Preferred Name</th>
-                            <th scope="col">First Name</th>
-                            <th scope="col">Last Name</th>
-                            <th scope="col">Account Value</th>
-                            <th scope="col">VIP Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for customer in customers %}
-                        <tr>
-                            <td>
-                                <a href="{{ url_for('crm_module.customer_profile', uuid=customer.uuid) }}">
-                                    {{ customer.get('customer_id', customer.uuid) }}
-                                </a>
-                            </td>
-                            <td>{{ customer.get('preferred_name', '—') }}</td>
-                            <td>{{ customer.get('first_name', '—') }}</td>
-                            <td>{{ customer.get('last_name', '—') }}</td>
-                            <td>${{ "{:,.2f}".format(customer.get('lifetime_value', 0)) }}</td>
-                            <td>
-                                {% if customer.get('vip') %}
-                                    <span class="badge badge-primary">VIP</span>
-                                {% else %}
-                                    <span class="badge badge-secondary">Standard</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="6" class="text-muted">No active customers found.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Customer ID</th>
+                                <th scope="col">Preferred Name</th>
+                                <th scope="col">First Name</th>
+                                <th scope="col">Last Name</th>
+                                <th scope="col">Account Value</th>
+                                <th scope="col">VIP Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for customer in customers %}
+                            <tr>
+                                <td>
+                                    <a href="{{ url_for('crm_module.customer_profile', uuid=customer.uuid) }}">
+                                        {{ customer.get('customer_id', customer.uuid) }}
+                                    </a>
+                                </td>
+                                <td>{{ customer.get('preferred_name', '—') }}</td>
+                                <td>{{ customer.get('first_name', '—') }}</td>
+                                <td>{{ customer.get('last_name', '—') }}</td>
+                                <td>${{ "{:,.2f}".format(customer.get('lifetime_value', 0)) }}</td>
+                                <td>
+                                    {% if customer.get('vip') %}
+                                        <span class="badge badge-primary">VIP</span>
+                                    {% else %}
+                                        <span class="badge badge-secondary">Standard</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" class="text-muted">No active customers found.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
         <!-- Footer Text -->
