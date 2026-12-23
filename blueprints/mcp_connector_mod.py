@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Versioned read-only API for tickets and change requests."""
+"""MCP connector: read-only API for tickets, changes, and API key identity."""
 from __future__ import annotations
 
 from typing import Any
 
 from flask import Blueprint, current_app, jsonify, request
 
-from local_handlers.api_key_auth import api_key_required
+from local_handlers.api_key_auth import api_key_required, get_api_principal
 from local_handlers.auth_decorators import ROLE_ITSM_TECH
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
@@ -17,7 +17,7 @@ MAX_LIMIT = 100
 MAX_FILTER_LENGTH = 64
 MAX_IDENTIFIER_LENGTH = 128
 
-api_v1_module_bp = Blueprint("api_v1_module", __name__, url_prefix="/api/v1")
+mcp_connector_mod_bp = Blueprint("mcp_mod", __name__, url_prefix="/mcp-api/v1/")
 
 
 def _get_core_config() -> dict[str, Any]:
@@ -104,7 +104,7 @@ def _invalid_list_query():
     }), 400
 
 
-@api_v1_module_bp.route("/tickets", methods=["GET"])
+@mcp_connector_mod_bp.route("/tickets", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def list_tickets():
     """List bounded ticket records, optionally filtered by status."""
@@ -127,7 +127,7 @@ def list_tickets():
     })
 
 
-@api_v1_module_bp.route("/tickets/<ticket_number>", methods=["GET"])
+@mcp_connector_mod_bp.route("/tickets/<ticket_number>", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def get_ticket(ticket_number: str):
     """Return one ticket by its ticket number."""
@@ -147,7 +147,7 @@ def get_ticket(ticket_number: str):
     return jsonify({"ticket": ticket})
 
 
-@api_v1_module_bp.route("/changes", methods=["GET"])
+@mcp_connector_mod_bp.route("/changes", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def list_changes():
     """List bounded change requests, optionally filtered by status."""
@@ -170,7 +170,7 @@ def list_changes():
     })
 
 
-@api_v1_module_bp.route("/changes/<change_number>", methods=["GET"])
+@mcp_connector_mod_bp.route("/changes/<change_number>", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def get_change(change_number: str):
     """Return one change request by its change number."""
@@ -181,3 +181,19 @@ def get_change(change_number: str):
     if change is None:
         return jsonify({"error": "Change not found"}), 404
     return jsonify({"change": change})
+
+
+@mcp_connector_mod_bp.route("/me", methods=["GET"])
+@api_key_required("*")
+def get_me():
+    """Return the live identity and roles represented by an API key."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({
+        "username": principal.username,
+        "employee_uuid": principal.employee_uuid,
+        "roles": list(principal.roles),
+        "key_id": principal.key_id,
+        "expires_at": principal.expires_at,
+    }), 200

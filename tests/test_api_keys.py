@@ -199,7 +199,7 @@ class ApiKeyTests(unittest.TestCase):
     def test_valid_key_returns_live_identity_and_roles(self) -> None:
         plaintext, _record = self._create_key()
         response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(response.status_code, 200)
@@ -222,7 +222,7 @@ class ApiKeyTests(unittest.TestCase):
 
         for request_headers in malformed_headers:
             response = self.client.get(
-                "/api/v1/me",
+                "/mcp-api/v1/me",
                 headers=request_headers,
             )
             self.assertEqual(response.status_code, 401)
@@ -232,7 +232,7 @@ class ApiKeyTests(unittest.TestCase):
         wrong_secret = plaintext.rsplit("_", 1)[0] + "_"
         wrong_secret += "B" * 43
         response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {wrong_secret}"},
         )
         self.assertEqual(response.status_code, 401)
@@ -245,7 +245,7 @@ class ApiKeyTests(unittest.TestCase):
         )
         self._write_json(self.api_key_file, [expired_record])
         expired_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {expired_plaintext}"},
         )
         self.assertEqual(expired_response.status_code, 401)
@@ -255,7 +255,7 @@ class ApiKeyTests(unittest.TestCase):
         stored[0]["revoked_at"] = "2026-12-12T12:30:00Z"
         self._write_json(self.api_key_file, stored)
         legacy_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {legacy_plaintext}"},
         )
         self.assertEqual(legacy_response.status_code, 401)
@@ -267,7 +267,7 @@ class ApiKeyTests(unittest.TestCase):
         employees[0]["account_locked"] = True
         self._write_json(self.employee_file, employees)
         auth_locked_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(auth_locked_response.status_code, 401)
@@ -278,7 +278,7 @@ class ApiKeyTests(unittest.TestCase):
         hr_records[0]["access"]["login_enabled"] = False
         self._write_json(self.hr_file, hr_records)
         hr_disabled_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(hr_disabled_response.status_code, 401)
@@ -293,7 +293,7 @@ class ApiKeyTests(unittest.TestCase):
         self._write_json(self.hr_file, hr_records)
 
         terminated_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(terminated_response.status_code, 401)
@@ -304,7 +304,7 @@ class ApiKeyTests(unittest.TestCase):
         }
         self._write_json(self.hr_file, hr_records)
         rehire_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(rehire_response.status_code, 200)
@@ -319,7 +319,7 @@ class ApiKeyTests(unittest.TestCase):
         self._write_json(self.hr_file, hr_records)
 
         future_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(future_response.status_code, 200)
@@ -328,7 +328,7 @@ class ApiKeyTests(unittest.TestCase):
         hr_records[0]["employment"]["termination_date"] = today
         self._write_json(self.hr_file, hr_records)
         current_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(current_response.status_code, 401)
@@ -341,7 +341,7 @@ class ApiKeyTests(unittest.TestCase):
         self._write_json(self.employee_file, employees)
 
         response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(response.status_code, 200)
@@ -442,12 +442,12 @@ class ApiKeyTests(unittest.TestCase):
         self.assertNotEqual(records[0]["key_id"], key_id)
         self.assertEqual(records[0]["name"], "Rotate me")
         old_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {old_plaintext}"},
         )
         self.assertEqual(old_response.status_code, 401)
         new_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {new_plaintext}"},
         )
         self.assertEqual(new_response.status_code, 200)
@@ -459,7 +459,7 @@ class ApiKeyTests(unittest.TestCase):
         self.assertEqual(revoked.status_code, 302)
         self.assertEqual(self._read_json(self.api_key_file), [])
         revoked_response = self.client.get(
-            "/api/v1/me",
+            "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {new_plaintext}"},
         )
         self.assertEqual(revoked_response.status_code, 401)
@@ -605,7 +605,7 @@ class ApiKeyTests(unittest.TestCase):
         plaintext, first = records[0]
         self.assertEqual(
             self.app.test_client().get(
-                "/api/v1/tickets",
+                "/mcp-api/v1/tickets",
                 headers={"Authorization": f"Bearer {plaintext}"},
             ).status_code,
             200,
