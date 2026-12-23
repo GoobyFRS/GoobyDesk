@@ -149,6 +149,7 @@ class ApiV1ReadTests(unittest.TestCase):
             "count": 1,
             "total": 1,
             "limit": 1,
+            "offset": 0,
         })
 
     def test_lists_and_gets_changes(self) -> None:
@@ -199,6 +200,104 @@ class ApiV1ReadTests(unittest.TestCase):
                     headers=self.auth_headers,
                 )
                 self.assertEqual(response.status_code, 400)
+
+    def _write_numbered_records(self, record_count: int) -> None:
+        """Store tickets and changes in creation order, alternating status."""
+        sequences = range(1, record_count + 1)
+        self._write_json(self.ticket_file, [
+            {
+                "ticket_number": f"TKT-2026-{sequence:04d}",
+                "ticket_status": "Open" if sequence % 2 else "Closed",
+            }
+            for sequence in sequences
+        ])
+        self._write_json(self.change_file, [
+            {
+                "change_number": f"CHG-2026-{sequence:04d}",
+                "change_status": "approved" if sequence % 2 else "draft",
+            }
+            for sequence in sequences
+        ])
+
+    def _get_page(self, collection: str, query: str) -> dict:
+        response = self.client.get(
+            f"/mcp-api/v1/{collection}?{query}",
+            headers=self.auth_headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def test_paging_returns_every_record_once_newest_first(self) -> None:
+        self._write_numbered_records(250)
+        original_tickets = self.ticket_file.read_bytes()
+        original_changes = self.change_file.read_bytes()
+
+        for collection, number_field, prefix in (
+            ("tickets", "ticket_number", "TKT"),
+            ("changes", "change_number", "CHG"),
+        ):
+            with self.subTest(collection=collection):
+                returned_numbers = []
+                for offset in (0, 100, 200):
+                    page = self._get_page(
+                        collection,
+                        f"limit=100&offset={offset}",
+                    )
+                    self.assertEqual(page["total"], 250)
+                    self.assertEqual(page["offset"], offset)
+                    returned_numbers.extend(
+                        record[number_field] for record in page[collection]
+                    )
+                self.assertEqual(returned_numbers, [
+                    f"{prefix}-2026-{sequence:04d}"
+                    for sequence in range(250, 0, -1)
+                ])
+
+        self.assertEqual(self.ticket_file.read_bytes(), original_tickets)
+        self.assertEqual(self.change_file.read_bytes(), original_changes)
+
+    def test_offset_applies_after_status_filter(self) -> None:
+        self._write_numbered_records(10)
+
+        for collection, number_field, status, expected_number in (
+            ("tickets", "ticket_number", "open", "TKT-2026-0007"),
+            ("changes", "change_number", "approved", "CHG-2026-0007"),
+        ):
+            with self.subTest(collection=collection):
+                page = self._get_page(
+                    collection,
+                    f"status={status}&limit=1&offset=1",
+                )
+                self.assertEqual(page["total"], 5)
+                self.assertEqual(page["count"], 1)
+                self.assertEqual(
+                    page[collection][0][number_field],
+                    expected_number,
+                )
+
+    def test_offset_defaults_to_zero_and_past_end_is_empty(self) -> None:
+        for collection in ("tickets", "changes"):
+            with self.subTest(collection=collection):
+                self.assertEqual(
+                    self._get_page(collection, "limit=1"),
+                    self._get_page(collection, "limit=1&offset=0"),
+                )
+                for offset in (2, 1000):
+                    page = self._get_page(collection, f"offset={offset}")
+                    self.assertEqual(page[collection], [])
+                    self.assertEqual(page["count"], 0)
+                    self.assertEqual(page["total"], 2)
+
+    def test_invalid_offsets_are_rejected(self) -> None:
+        for collection in ("tickets", "changes"):
+            for offset in ("-1", "abc", "1.5", ""):
+                with self.subTest(collection=collection, offset=offset):
+                    response = self.client.get(
+                        f"/mcp-api/v1/{collection}?offset={offset}",
+                        headers=self.auth_headers,
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("offset", response.get_json()["error"])
 
     def test_authentication_and_role_requirements_are_enforced(self) -> None:
         missing_key = self.client.get("/mcp-api/v1/tickets")
