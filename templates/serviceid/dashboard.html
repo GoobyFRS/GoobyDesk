@@ -54,75 +54,77 @@
                 </div>
             </div>
             <div class="card-body">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th scope="col">Service ID</th>
-                            <th scope="col">Service Name</th>
-                            <th scope="col">Type</th>
-                            <th scope="col">Health</th>
-                            <th scope="col">Provisioning</th>
-                            <th scope="col">Customer ID</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for service in services %}
-                        <tr>
-                            <td>
-                                {% if service.get('uuid') %}
-                                <a href="{{ url_for('serviceid_module.service_profile', uuid=service.get('uuid')) }}">
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Service ID</th>
+                                <th scope="col">Service Name</th>
+                                <th scope="col">Type</th>
+                                <th scope="col">Health</th>
+                                <th scope="col">Provisioning</th>
+                                <th scope="col">Customer ID</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for service in services %}
+                            <tr>
+                                <td>
+                                    {% if service.get('uuid') %}
+                                    <a href="{{ url_for('serviceid_module.service_profile', uuid=service.get('uuid')) }}">
+                                        {{ service.get('service_id') or service.get('app_id') or service.get('id') or 'N/A' }}
+                                    </a>
+                                    {% else %}
                                     {{ service.get('service_id') or service.get('app_id') or service.get('id') or 'N/A' }}
-                                </a>
-                                {% else %}
-                                {{ service.get('service_id') or service.get('app_id') or service.get('id') or 'N/A' }}
-                                {% endif %}
-                            </td>
-                            <td>{{ service.get('service_name') or '—' }}</td>
-                            <td>{{ service.get('service_type') or '—' }}</td>
-                            <td>
-                                {% set health = service.get('service_status') or 'unknown' %}
-                                {% if health == 'operational' %}
-                                    {% set health_class = 'success' %}
-                                {% elif health in ['degraded', 'maintenance'] %}
-                                    {% set health_class = 'warning' %}
-                                {% elif health == 'outage' %}
-                                    {% set health_class = 'danger' %}
-                                {% else %}
-                                    {% set health_class = 'secondary' %}
-                                {% endif %}
-                                <span class="badge badge-{{ health_class }}">{{ health | replace('_', ' ') | title }}</span>
-                            </td>
-                            <td>
-                                {% set prov_status = service.get('provisioning_status') or 'unknown' %}
-                                {% set prov_key = prov_status|string|lower|replace('-', '_')|replace(' ', '_') %}
-                                {% if prov_key in ['provisioned', 'active'] %}
-                                    {% set prov_class = 'success' %}
-                                {% elif prov_key in ['provisioning', 'provision_in_progress', 'provision_in-progress', 'in_progress', 'inprogress'] %}
-                                    {% set prov_class = 'info' %}
-                                {% elif prov_key in ['maintenance', 'maint'] %}
-                                    {% set prov_class = 'warning' %}
-                                {% elif prov_key in ['degraded', 'degradation'] %}
-                                    {% set prov_class = 'degraded' %}
-                                {% elif prov_key in ['terminated', 'terminated', 'retired'] %}
-                                    {% set prov_class = 'danger' %}
-                                {% elif prov_key in ['failed', 'failure', 'error'] %}
-                                    {% set prov_class = 'danger' %}
-                                {% else %}
-                                    {% set prov_class = 'secondary' %}
-                                {% endif %}
-                                <span class="badge badge-{{ prov_class }}">
-                                    {{ prov_status }}
-                                </span>
-                            </td>
-                            <td>{{ service.get('customer_id') or '—' }}</td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="6" class="text-muted">No service records found.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                                    {% endif %}
+                                </td>
+                                <td>{{ service.get('service_name') or '—' }}</td>
+                                <td>{{ (service.get('service_type') or '—') | replace('_', ' ') | title }}</td>
+                                <td>
+                                    {% set health = service.get('service_status') or 'unknown' %}
+                                    {% if health == 'operational' %}
+                                        {% set health_class = 'success' %}
+                                    {% elif health in ['degraded', 'maintenance'] %}
+                                        {% set health_class = 'warning' %}
+                                    {% elif health == 'outage' %}
+                                        {% set health_class = 'danger' %}
+                                    {% else %}
+                                        {% set health_class = 'secondary' %}
+                                    {% endif %}
+                                    <span class="badge badge-{{ health_class }}">{{ health | replace('_', ' ') | title }}</span>
+                                </td>
+                                <td>
+                                    {% set prov_status = service.get('provisioning_status') or 'unknown' %}
+                                    {% set prov_key = prov_status|string|lower|replace('-', '_')|replace(' ', '_') %}
+                                    {% if prov_key in ['provisioned', 'active'] %}
+                                        {% set prov_class = 'success' %}
+                                    {% elif prov_key in ['provisioning', 'provision_in_progress', 'provision_in-progress', 'in_progress', 'inprogress'] %}
+                                        {% set prov_class = 'info' %}
+                                    {% elif prov_key in ['maintenance', 'maint'] %}
+                                        {% set prov_class = 'warning' %}
+                                    {% elif prov_key in ['degraded', 'degradation'] %}
+                                        {% set prov_class = 'degraded' %}
+                                    {% elif prov_key in ['terminated', 'terminated', 'retired'] %}
+                                        {% set prov_class = 'danger' %}
+                                    {% elif prov_key in ['failed', 'failure', 'error'] %}
+                                        {% set prov_class = 'danger' %}
+                                    {% else %}
+                                        {% set prov_class = 'secondary' %}
+                                    {% endif %}
+                                    <span class="badge badge-{{ prov_class }}">
+                                        {{ prov_status | replace('_', ' ') | title }}
+                                    </span>
+                                </td>
+                                <td>{{ service.get('customer_id') or '—' }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" class="text-muted">No service records found.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
 
