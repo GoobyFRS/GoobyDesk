@@ -25,7 +25,7 @@ from blueprints.serviceid_module import serviceid_module_bp
 from blueprints.appid_module import appid_module_bp
 from blueprints.media_request_module import media_request_module_bp
 from blueprints.tech_profiles_module import tech_profiles_bp
-from blueprints.api_v1_module import api_v1_module_bp
+from blueprints.mcp_connector_mod import mcp_connector_mod_bp
 from local_handlers.api_key_auth import api_key_required, get_api_principal, is_login_blocked
 from storage.employee_store import EmployeeStore
 from storage.changes_store import ChangesStore
@@ -142,7 +142,7 @@ app.register_blueprint(serviceid_module_bp)
 app.register_blueprint(appid_module_bp)
 app.register_blueprint(media_request_module_bp)
 app.register_blueprint(tech_profiles_bp)
-app.register_blueprint(api_v1_module_bp)
+app.register_blueprint(mcp_connector_mod_bp)
 
 # Security Headers for all responses.
 @app.after_request
@@ -376,7 +376,7 @@ def _is_login_refused(user: dict) -> bool:
     hr_file = (app.config.get("LOADED_CONFIG") or {}).get("core", {}).get("hr_file")
     return is_login_blocked(user, hr_file)
 
-@app.route("/api/v1/me", methods=["GET"])
+@app.route("/mcp-api/v1/me", methods=["GET"])
 @api_key_required("*")
 def api_v1_me():
     """Return the live identity and roles represented by an API key."""

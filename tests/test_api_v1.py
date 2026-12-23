@@ -128,7 +128,7 @@ class ApiV1ReadTests(unittest.TestCase):
 
     def test_lists_tickets_with_status_filter_and_limit(self) -> None:
         response = self.client.get(
-            "/api/v1/tickets?status=OPEN&limit=1",
+            "/mcp-api/v1/tickets?status=OPEN&limit=1",
             headers=self.auth_headers,
         )
 
@@ -153,11 +153,11 @@ class ApiV1ReadTests(unittest.TestCase):
 
     def test_lists_and_gets_changes(self) -> None:
         listing = self.client.get(
-            "/api/v1/changes?status=APPROVED",
+            "/mcp-api/v1/changes?status=APPROVED",
             headers=self.auth_headers,
         )
         detail = self.client.get(
-            "/api/v1/changes/CHG-2026-0002",
+            "/mcp-api/v1/changes/CHG-2026-0002",
             headers=self.auth_headers,
         )
 
@@ -175,11 +175,11 @@ class ApiV1ReadTests(unittest.TestCase):
 
     def test_gets_ticket_and_handles_unknown_number(self) -> None:
         found = self.client.get(
-            "/api/v1/tickets/TKT-2026-0001",
+            "/mcp-api/v1/tickets/TKT-2026-0001",
             headers=self.auth_headers,
         )
         missing = self.client.get(
-            "/api/v1/tickets/TKT-2026-9999",
+            "/mcp-api/v1/tickets/TKT-2026-9999",
             headers=self.auth_headers,
         )
 
@@ -195,13 +195,13 @@ class ApiV1ReadTests(unittest.TestCase):
         for query in ("limit=abc", "limit=0", "limit=101", "status=%20"):
             with self.subTest(query=query):
                 response = self.client.get(
-                    f"/api/v1/tickets?{query}",
+                    f"/mcp-api/v1/tickets?{query}",
                     headers=self.auth_headers,
                 )
                 self.assertEqual(response.status_code, 400)
 
     def test_authentication_and_role_requirements_are_enforced(self) -> None:
-        missing_key = self.client.get("/api/v1/tickets")
+        missing_key = self.client.get("/mcp-api/v1/tickets")
         self.assertEqual(missing_key.status_code, 401)
         self.assertEqual(
             missing_key.get_json(),
@@ -212,7 +212,7 @@ class ApiV1ReadTests(unittest.TestCase):
             roles=["hr_technician"],
         )
         forbidden = self.client.get(
-            "/api/v1/changes",
+            "/mcp-api/v1/changes",
             headers={"Authorization": f"Bearer {insufficient_role_key}"},
         )
         self.assertEqual(forbidden.status_code, 403)
@@ -223,7 +223,7 @@ class ApiV1ReadTests(unittest.TestCase):
             session["technician"] = "alice"
             session["roles"] = ["itsm_technician"]
 
-        response = self.client.get("/api/v1/tickets")
+        response = self.client.get("/mcp-api/v1/tickets")
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json(), {"error": "Unauthorized"})
@@ -233,7 +233,7 @@ class ApiV1ReadTests(unittest.TestCase):
 
         with self.assertLogs("goobydesk.api_keys", level="WARNING") as logs:
             response = self.client.get(
-                "/api/v1/tickets",
+                "/mcp-api/v1/tickets",
                 headers={"Authorization": f"Bearer {presented_secret}"},
             )
 
@@ -245,16 +245,28 @@ class ApiV1ReadTests(unittest.TestCase):
         original_changes = self.change_file.read_bytes()
 
         for endpoint in (
-            "/api/v1/tickets",
-            "/api/v1/tickets/TKT-2026-0001",
-            "/api/v1/changes",
-            "/api/v1/changes/CHG-2026-0001",
+            "/mcp-api/v1/tickets",
+            "/mcp-api/v1/tickets/TKT-2026-0001",
+            "/mcp-api/v1/changes",
+            "/mcp-api/v1/changes/CHG-2026-0001",
         ):
             response = self.client.get(endpoint, headers=self.auth_headers)
             self.assertEqual(response.status_code, 200)
 
         self.assertEqual(self.ticket_file.read_bytes(), original_tickets)
         self.assertEqual(self.change_file.read_bytes(), original_changes)
+
+    def test_retired_api_v1_urls_return_not_found(self) -> None:
+        for endpoint in (
+            "/api/v1/tickets",
+            "/api/v1/tickets/TKT-2026-0001",
+            "/api/v1/changes",
+            "/api/v1/changes/CHG-2026-0001",
+            "/api/v1/me",
+        ):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.get(endpoint, headers=self.auth_headers)
+                self.assertEqual(response.status_code, 404)
 
 
 if __name__ == "__main__":

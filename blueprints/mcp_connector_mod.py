@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Versioned read-only API for tickets and change requests."""
+"""MCP connector: read-only API for tickets and change requests."""
 from __future__ import annotations
 
 from typing import Any
@@ -17,7 +17,7 @@ MAX_LIMIT = 100
 MAX_FILTER_LENGTH = 64
 MAX_IDENTIFIER_LENGTH = 128
 
-api_v1_module_bp = Blueprint("api_v1_module", __name__, url_prefix="/api/v1")
+mcp_connector_mod_bp = Blueprint("mcp_mod", __name__, url_prefix="/mcp-api/v1/")
 
 
 def _get_core_config() -> dict[str, Any]:
@@ -104,7 +104,7 @@ def _invalid_list_query():
     }), 400
 
 
-@api_v1_module_bp.route("/tickets", methods=["GET"])
+@mcp_connector_mod_bp.route("/tickets", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def list_tickets():
     """List bounded ticket records, optionally filtered by status."""
@@ -127,7 +127,7 @@ def list_tickets():
     })
 
 
-@api_v1_module_bp.route("/tickets/<ticket_number>", methods=["GET"])
+@mcp_connector_mod_bp.route("/tickets/<ticket_number>", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def get_ticket(ticket_number: str):
     """Return one ticket by its ticket number."""
@@ -147,7 +147,7 @@ def get_ticket(ticket_number: str):
     return jsonify({"ticket": ticket})
 
 
-@api_v1_module_bp.route("/changes", methods=["GET"])
+@mcp_connector_mod_bp.route("/changes", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def list_changes():
     """List bounded change requests, optionally filtered by status."""
@@ -170,7 +170,7 @@ def list_changes():
     })
 
 
-@api_v1_module_bp.route("/changes/<change_number>", methods=["GET"])
+@mcp_connector_mod_bp.route("/changes/<change_number>", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def get_change(change_number: str):
     """Return one change request by its change number."""

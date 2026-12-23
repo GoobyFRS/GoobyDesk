@@ -590,7 +590,7 @@ class PasswordTests(ProfileTestCase):
         self.sign_in("alice")
         self.assertEqual(self.post_password("uuid-alice").status_code, 302)
         response = self.client.get(
-            "/api/v1/me", headers={"Authorization": f"Bearer {plaintext}"},
+            "/mcp-api/v1/me", headers={"Authorization": f"Bearer {plaintext}"},
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["employee_uuid"], "uuid-alice")
