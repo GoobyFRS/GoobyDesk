@@ -303,7 +303,8 @@
     color: var(--color-accent-fg);
 }
 
-form > .card + .card {
+form > .card + .card,
+.container > * + .card {
     margin-top: 1.5rem;
 }
 
@@ -352,14 +353,62 @@ form > .card + .card {
 
 .table th,
 .table td {
-    padding: .75rem;
+    padding: .75rem 1rem;
     text-align: left;
+    vertical-align: middle;
     border-bottom: 1px solid var(--color-border-muted);
+}
+
+.table th {
+    color: var(--text-muted);
+    font-size: .85rem;
+    font-weight: 600;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+.table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.table tbody tr:hover {
+    background: rgba(88, 166, 255, .06);
+}
+
+/* Card body padding already spaces the table; drop the extra gap. */
+.card-body > .table:last-child,
+.card-body > .table-responsive:last-child > .table {
+    margin-bottom: 0;
 }
 
 .table-responsive {
     width: 100%;
     overflow-x: auto;
+}
+
+/* Space a table from the form or filter bar above it. */
+form + .table-responsive,
+.filter-bar + .table-responsive {
+    margin-top: 1.5rem;
+}
+
+/* Compact action buttons inside table rows. */
+.table-actions {
+    white-space: nowrap;
+}
+
+.table-actions .inline-form {
+    display: inline-flex;
+    margin: 0 .5rem 0 0;
+}
+
+.table-actions .submit-btn {
+    width: auto;
+    margin-top: 0;
+    padding: 6px 14px;
+    font-size: 14px;
 }
 
 .filter-bar,

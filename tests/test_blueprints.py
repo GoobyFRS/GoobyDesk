@@ -1504,7 +1504,10 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         profile_body = profile_response.get_data(as_text=True)
         self.assertIn("Application Profile:</strong> Nextcloud", profile_body)
         self.assertIn("Version:</strong> 31.0.0", profile_body)
-        self.assertIn("Admin URL:</strong> https://cloud.example.test", profile_body)
+        self.assertIn(
+            'Admin URL:</strong> <a href="https://cloud.example.test"',
+            profile_body,
+        )
 
         for engine in (
             "caddy",
@@ -1536,6 +1539,39 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
                 f'<option value="{engine}" selected>',
                 edit_response.get_data(as_text=True),
             )
+
+    def test_service_profile_links_github_repository(self):
+        """Profile renders a safe link for http(s) URLs only."""
+        customer_file = os.path.join(self.temp_dir.name, "customers.json")
+        service_file = os.path.join(self.temp_dir.name, "serviceid.json")
+        service = {
+            "uuid": "service-github",
+            "service_id": "SRV-2026-0002",
+            "service_name": "Repo Service",
+            "github_repo_url": "https://github.com/GoobyFRS/GoobyDesk",
+            "homepage_url": "javascript:alert(1)",
+        }
+        self._write_json(customer_file, [])
+        self._write_json(service_file, [service])
+        self.app.config["LOADED_CONFIG"] = {
+            "core": {
+                "customers_file": customer_file,
+                "serviceid_appid_file": service_file,
+            }
+        }
+        self._set_auth_session()
+
+        response = self.client.get("/serviceid/profile/service-github")
+        body = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("GitHub Repository", body)
+        self.assertIn(
+            '<a href="https://github.com/GoobyFRS/GoobyDesk" '
+            'target="_blank" rel="noopener noreferrer">',
+            body,
+        )
+        self.assertNotIn('href="javascript:alert(1)"', body)
 
     def test_service_profile_masks_and_exposes_secret_copy_control(self):
         """Profile secrets are masked and copyable but not prefilled on edit."""
