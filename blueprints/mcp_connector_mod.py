@@ -57,6 +57,16 @@ def _parse_limit() -> int | None:
     return limit
 
 
+def _parse_offset() -> int | None:
+    """Return a valid list offset, or ``None`` for invalid input."""
+    raw_offset = request.args.get("offset", "0")
+    try:
+        offset = int(raw_offset)
+    except (TypeError, ValueError):
+        return None
+    return offset if offset >= 0 else None
+
+
 def _parse_status() -> tuple[str | None, bool]:
     """Return a normalized status filter and whether it is valid."""
     status = request.args.get("status")
@@ -86,6 +96,19 @@ def _filter_records(
     ]
 
 
+def _select_page(
+    records: list[dict[str, Any]],
+    limit: int,
+    offset: int,
+) -> list[dict[str, Any]]:
+    """Return one page of records, most recently added first.
+
+    Stores append new records, so reverse storage order is newest first.
+    """
+    newest_first = records[::-1]
+    return newest_first[offset:offset + limit]
+
+
 def _valid_identifier(identifier: str) -> bool:
     return (
         bool(identifier)
@@ -98,8 +121,9 @@ def _valid_identifier(identifier: str) -> bool:
 def _invalid_list_query():
     return jsonify({
         "error": (
-            "status must be 1-64 printable characters and limit must be "
-            "an integer between 1 and 100"
+            "status must be 1-64 printable characters, limit must be "
+            "an integer between 1 and 100, and offset must be an integer "
+            "of 0 or greater"
         )
     }), 400
 
@@ -107,10 +131,11 @@ def _invalid_list_query():
 @mcp_connector_mod_bp.route("/tickets", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def list_tickets():
-    """List bounded ticket records, optionally filtered by status."""
+    """List a page of tickets, newest first, optionally filtered by status."""
     limit = _parse_limit()
+    offset = _parse_offset()
     status, status_is_valid = _parse_status()
-    if limit is None or not status_is_valid:
+    if limit is None or offset is None or not status_is_valid:
         return _invalid_list_query()
 
     records = _filter_records(
@@ -118,12 +143,13 @@ def list_tickets():
         status,
         "ticket_status",
     )
-    selected_records = records[:limit]
+    selected_records = _select_page(records, limit, offset)
     return jsonify({
         "tickets": selected_records,
         "count": len(selected_records),
         "total": len(records),
         "limit": limit,
+        "offset": offset,
     })
 
 
@@ -150,10 +176,11 @@ def get_ticket(ticket_number: str):
 @mcp_connector_mod_bp.route("/changes", methods=["GET"])
 @api_key_required(ROLE_ITSM_TECH)
 def list_changes():
-    """List bounded change requests, optionally filtered by status."""
+    """List a page of changes, newest first, optionally filtered by status."""
     limit = _parse_limit()
+    offset = _parse_offset()
     status, status_is_valid = _parse_status()
-    if limit is None or not status_is_valid:
+    if limit is None or offset is None or not status_is_valid:
         return _invalid_list_query()
 
     records = _filter_records(
@@ -161,12 +188,13 @@ def list_changes():
         status,
         "change_status",
     )
-    selected_records = records[:limit]
+    selected_records = _select_page(records, limit, offset)
     return jsonify({
         "changes": selected_records,
         "count": len(selected_records),
         "total": len(records),
         "limit": limit,
+        "offset": offset,
     })
 
 
