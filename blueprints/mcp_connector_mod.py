@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""MCP connector: read-only API for tickets and change requests."""
+"""MCP connector: read-only API for tickets, changes, and API key identity."""
 from __future__ import annotations
 
 from typing import Any
 
 from flask import Blueprint, current_app, jsonify, request
 
-from local_handlers.api_key_auth import api_key_required
+from local_handlers.api_key_auth import api_key_required, get_api_principal
 from local_handlers.auth_decorators import ROLE_ITSM_TECH
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
@@ -181,3 +181,19 @@ def get_change(change_number: str):
     if change is None:
         return jsonify({"error": "Change not found"}), 404
     return jsonify({"change": change})
+
+
+@mcp_connector_mod_bp.route("/me", methods=["GET"])
+@api_key_required("*")
+def get_me():
+    """Return the live identity and roles represented by an API key."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({
+        "username": principal.username,
+        "employee_uuid": principal.employee_uuid,
+        "roles": list(principal.roles),
+        "key_id": principal.key_id,
+        "expires_at": principal.expires_at,
+    }), 200
