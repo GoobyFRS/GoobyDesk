@@ -65,53 +65,55 @@
                 </div>
             </div>
             <div class="card-body">
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th scope="col">Employee ID</th>
-                            <th scope="col">Preferred Name</th>
-                            <th scope="col">Full Name</th>
-                            <th scope="col">Title</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">MFA</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for employee in employees %}
-                        <tr>
-                            <td>
-                                <a href="{{ url_for('hr_module.employee_profile', uuid=employee.uuid) }}">
-                                    {{ employee.get('employee_id', employee.uuid) }}
-                                </a>
-                            </td>
-                            <td>{{ employee.get('preferred_name', '—') }}</td>
-                            <td>{{ employee.get('first_name', '') }} {{ employee.get('last_name', '') }}</td>
-                            <td>{{ employee.get('employment', {}).get('title', '—') }}</td>
-                            <td>
-                                {% set emp_status = employee.get('employment', {}).get('status', 'unknown') %}
-                                {% if emp_status == 'active' %}
-                                    <span class="badge badge-success">Active</span>
-                                {% elif emp_status == 'terminated' %}
-                                    <span class="badge badge-secondary">Terminated</span>
-                                {% else %}
-                                    <span class="badge badge-warning">{{ emp_status|capitalize }}</span>
-                                {% endif %}
-                            </td>
-                            <td>
-                                {% if employee.get('access', {}).get('mfa_enabled') %}
-                                    <span class="badge badge-success">Enabled</span>
-                                {% else %}
-                                    <span class="badge badge-danger">Disabled</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% else %}
-                        <tr>
-                            <td colspan="6" class="text-muted">No employees found.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Employee ID</th>
+                                <th scope="col">Preferred Name</th>
+                                <th scope="col">Full Name</th>
+                                <th scope="col">Title</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">MFA</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for employee in employees %}
+                            <tr>
+                                <td>
+                                    <a href="{{ url_for('hr_module.employee_profile', uuid=employee.uuid) }}">
+                                        {{ employee.get('employee_id', employee.uuid) }}
+                                    </a>
+                                </td>
+                                <td>{{ employee.get('preferred_name', '—') }}</td>
+                                <td>{{ employee.get('first_name', '') }} {{ employee.get('last_name', '') }}</td>
+                                <td>{{ employee.get('employment', {}).get('title', '—') }}</td>
+                                <td>
+                                    {% set emp_status = employee.get('employment', {}).get('status', 'unknown') %}
+                                    {% if emp_status == 'active' %}
+                                        <span class="badge badge-success">Active</span>
+                                    {% elif emp_status == 'terminated' %}
+                                        <span class="badge badge-secondary">Terminated</span>
+                                    {% else %}
+                                        <span class="badge badge-warning">{{ emp_status|capitalize }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if employee.get('access', {}).get('mfa_enabled') %}
+                                        <span class="badge badge-success">Enabled</span>
+                                    {% else %}
+                                        <span class="badge badge-danger">Disabled</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" class="text-muted">No employees found.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
         <!-- Footer Text -->

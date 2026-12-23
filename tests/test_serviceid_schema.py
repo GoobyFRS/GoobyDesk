@@ -268,6 +268,11 @@ class ServiceIdValidationTests(unittest.TestCase):
             ("service_ip", "999.1.1.1"),
             ("service_ipv6", "not-ipv6"),
             ("homepage_url", "javascript:alert(1)"),
+            ("github_repo_url", "https://gitlab.com/owner/repo"),
+            ("github_repo_url", "http://github.com/owner/repo"),
+            ("github_repo_url", "https://github.com/owner"),
+            ("github_repo_url", "https://user@github.com/owner/repo"),
+            ("github_repo_url", "https://github.com.evil.test/owner/repo"),
             ("tags", ",".join(["tag"] * 21)),
             ("monitoring_enabled", "sometimes"),
             ("service_description", "x" * 2049),
@@ -279,6 +284,19 @@ class ServiceIdValidationTests(unittest.TestCase):
                 updates, errors = validate_form(form)
                 self.assertIn(field_name, errors)
                 self.assertNotIn(field_name, updates)
+
+    def test_accepts_github_repository_url(self):
+        """A github.com repository URL is stored unchanged."""
+        form = self.valid_form()
+        form["github_repo_url"] = "https://github.com/GoobyFRS/GoobyDesk"
+
+        updates, errors = validate_form(form)
+
+        self.assertEqual(errors, {})
+        self.assertEqual(
+            updates["github_repo_url"],
+            "https://github.com/GoobyFRS/GoobyDesk",
+        )
 
     def test_accepts_static_site_hosting_type(self):
         """Static Site is a supported normalized hosting type."""

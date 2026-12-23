@@ -43,44 +43,46 @@
 				</div>
 			</div>
 			<div class="card-body">
-				<table class="table">
-					<thead>
-						<tr>
-							<th scope="col">App ID</th>
-							<th scope="col">Application Name</th>
-							<th scope="col">Version</th>
-							<th scope="col">Status</th>
-							<th scope="col">Service ID</th>
-						</tr>
-					</thead>
-					<tbody>
-						{% for appid in appids %}
-						<tr>
-							<td>
-								{% if appid.get('uuid') %}
-								<a href="{{ url_for('appid_module.view_appid', appid_uuid=appid.get('uuid')) }}">
+				<div class="table-responsive">
+					<table class="table">
+						<thead>
+							<tr>
+								<th scope="col">App ID</th>
+								<th scope="col">Application Name</th>
+								<th scope="col">Version</th>
+								<th scope="col">Status</th>
+								<th scope="col">Service ID</th>
+							</tr>
+						</thead>
+						<tbody>
+							{% for appid in appids %}
+							<tr>
+								<td>
+									{% if appid.get('uuid') %}
+									<a href="{{ url_for('appid_module.view_appid', appid_uuid=appid.get('uuid')) }}">
+										{{ appid.get('app_id') or appid.get('application_id') or 'N/A' }}
+									</a>
+									{% else %}
 									{{ appid.get('app_id') or appid.get('application_id') or 'N/A' }}
-								</a>
-								{% else %}
-								{{ appid.get('app_id') or appid.get('application_id') or 'N/A' }}
-								{% endif %}
-							</td>
-							<td>{{ appid.get('app_name') or appid.get('application_name') or appid.get('name') or '—' }}</td>
-							<td>{{ appid.get('app_version') or appid.get('application_version') or '—' }}</td>
-							<td>
-								<span class="badge badge-secondary">
-									{{ appid.get('app_status') or appid.get('status') or 'Unknown' }}
-								</span>
-							</td>
-							<td>{{ appid.get('service_id') or '—' }}</td>
-						</tr>
-						{% else %}
-						<tr>
-							<td colspan="5" class="text-muted">No application records found.</td>
-						</tr>
-						{% endfor %}
-					</tbody>
-				</table>
+									{% endif %}
+								</td>
+								<td>{{ appid.get('app_name') or appid.get('application_name') or appid.get('name') or '—' }}</td>
+								<td>{{ appid.get('app_version') or appid.get('application_version') or '—' }}</td>
+								<td>
+									<span class="badge badge-secondary">
+										{{ appid.get('app_status') or appid.get('status') or 'Unknown' }}
+									</span>
+								</td>
+								<td>{{ appid.get('service_id') or '—' }}</td>
+							</tr>
+							{% else %}
+							<tr>
+								<td colspan="5" class="text-muted">No application records found.</td>
+							</tr>
+							{% endfor %}
+						</tbody>
+					</table>
+				</div>
 			</div>
 		</div>
 
