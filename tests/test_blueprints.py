@@ -1650,7 +1650,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertIn(">Health</th>", body)
         self.assertIn(">Provisioning</th>", body)
         self.assertIn("Degraded", body)
-        self.assertIn("provisioned", body)
+        self.assertIn("Provisioned", body)
 
     def test_service_edit_rejects_invalid_value_without_writing(self):
         """An invalid edit leaves the persisted legacy record untouched."""
