@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from app import app
 from local_handlers.change_workflow import ChangeWorkflowService
@@ -129,6 +130,65 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
             destination_body,
         )
 
+    def assert_alerted(self, notify, status: str) -> None:
+        """Check that exactly one alert was sent, for the given status."""
+        notify.assert_called_once()
+        change = notify.call_args.args[0]
+        self.assertEqual((change["change_number"], change["change_status"]), (self.change_number, status))
+        notify.reset_mock()
+
+    def set_change(self, **fields) -> None:
+        """Overwrite fields on the stored change."""
+        self.service.store.changes.update(self.change_number, lambda record: {**record, **fields})
+
+    @patch("blueprints.changes_module.send_change_notifications")
+    def test_submit_and_final_approval_send_alerts(self, notify) -> None:
+        self.set_change(change_risk="high")
+        self.post_action("submit", "technician", ["itsm_technician"])
+        self.assert_alerted(notify, "submitted")
+
+        self.post_action("begin-review", "manager", ["manager"])
+        for approver in ("manager", "second-manager", "third-manager"):
+            notify.assert_not_called()
+            self.post_action("approve", approver, ["manager", "admin"])
+            change = self.service.store.changes.get_by_change_number(self.change_number)
+            if change["change_status"] == "approved":
+                break
+        self.assertNotEqual(approver, "manager", "High risk should need more than one approval.")
+        self.assert_alerted(notify, "approved")
+
+        self.post_action("schedule", "manager", ["manager"])
+        notify.assert_not_called()
+
+    @patch("blueprints.changes_module.send_change_notifications")
+    def test_resubmit_sends_alert(self, notify) -> None:
+        self.set_change(change_status="needs_changes")
+        self.post_action("resubmit", "technician", ["itsm_technician"])
+        self.assert_alerted(notify, "submitted")
+
+    @patch("blueprints.changes_module.send_change_notifications")
+    def test_emergency_authorization_sends_alert(self, notify) -> None:
+        self.set_change(is_emergency=True)
+        self.post_action("submit", "technician", ["itsm_technician"])
+        self.post_action("begin-review", "manager", ["manager"])
+        notify.reset_mock()
+        self.post_action("authorize-emergency", "admin", ["admin"], reason="Outage")
+        self.assert_alerted(notify, "approved")
+
+    @patch("blueprints.changes_module.send_change_notifications")
+    def test_denied_actions_send_no_alert(self, notify) -> None:
+        self.assertEqual(self.post_action("approve", "manager", ["manager"]).status_code, 409)
+        self.set_change(implement_plan="")
+        self.assertNotEqual(self.post_action("submit", "technician", ["itsm_technician"]).status_code, 302)
+        notify.assert_not_called()
+
+    def test_alert_failure_does_not_block_submission(self) -> None:
+        with patch("local_handlers.local_webhook_handler.notify_change_event", side_effect=RuntimeError("hook down")):
+            response = self.post_action("submit", "technician", ["itsm_technician"])
+        self.assertEqual(response.status_code, 302)
+        change = self.service.store.changes.get_by_change_number(self.change_number)
+        self.assertEqual(change["change_status"], "submitted")
+
     def test_submit_new_invalid_form_does_not_show_success_flash(self) -> None:
         csrf_token = self.authenticate("technician", ["itsm_technician"])
 
@@ -152,6 +212,9 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
 
     def test_submit_new_persists_planning_fields(self) -> None:
         csrf_token = self.authenticate("technician", ["itsm_technician"])
+        notify_patch = patch("blueprints.changes_module.send_change_notifications")
+        notify = notify_patch.start()
+        self.addCleanup(notify_patch.stop)
 
         response = self.client.post(
             "/changes/submit-new",
@@ -180,6 +243,7 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
         created = self.service.store.changes.get_by_change_number(
             "CHG-2026-0002"
         )
+        notify.assert_called_once_with(created)
         self.assertEqual(created["change_urgency"], "high")
         self.assertEqual(created["impacted_service_id"], "customer-portal")
         self.assertEqual(created["implementor_id"], "implementor")
