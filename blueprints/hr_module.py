@@ -11,7 +11,18 @@ import io
 import json
 from datetime import datetime, timedelta
 
-from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    Response,
+    after_this_request,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
@@ -23,6 +34,7 @@ from local_handlers.auth_decorators import (
     role_required,
 )
 from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.local_webhook_handler import send_employee_notifications
 from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import hash_password, pseudonymize_actor, resolve_preferred_name
 from local_handlers.validation import is_valid_email, require_fields
@@ -798,6 +810,18 @@ def new_employee():
         return _new_employee()
 
 
+def _notify_after_request(employee_record: dict) -> None:
+    """Queue the new employee alert until the storage locks are released."""
+    employment = employee_record["employment"]
+
+    @after_this_request
+    def send_alert(response: Response) -> Response:
+        # Names and contact details stay out of third-party chat services.
+        send_employee_notifications(
+            employee_record["employee_id"], employment.get("title"), employment.get("department"))
+        return response
+
+
 def _new_employee():
     """Render form to create a new employee and handle submissions.
     GET: render the `hr/submit_new.html` form.
@@ -868,6 +892,8 @@ def _new_employee():
             employees = [employee for employee in employees if employee.get("uuid") != new_record["uuid"]]
             hr_store.save_all(employees)
             return _render_employee_form(error="The employee was not created because login provisioning failed."), 500
+
+    _notify_after_request(new_record)
 
     if temporary_password is not None:
         flash(f"Temporary password: {temporary_password}", "success")
