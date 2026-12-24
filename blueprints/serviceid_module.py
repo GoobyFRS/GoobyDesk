@@ -16,7 +16,14 @@ from flask import (
 )
 
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
-from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.customer_service_links import (
+    get_linked_stores,
+    get_serviceid_store,
+    load_customers_file,
+    load_services,
+    resolve_customer_uuid_from_id,
+    sync_customer_service_links,
+)
 from local_handlers.request_transaction import request_transaction
 from local_handlers.serviceid_schema import (
     APP_PROFILES,
@@ -26,82 +33,12 @@ from local_handlers.serviceid_schema import (
     validate_form,
 )
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
-from storage.serviceid_store import ServiceIdStore, resolve_serviceid_file
 
 logger = logging.getLogger(__name__)
-
-def _get_serviceid_store():
-    """Return the configured service store instance with legacy compatibility."""
-    cfg = get_loaded_config()
-    service_file = resolve_serviceid_file(cfg.get("core", {}))
-    logger.debug("SERVICEID MODULE - Opening service store file=%s", service_file)
-    return ServiceIdStore(service_file)
-
-def _get_linked_stores():
-    """Return the service and customer stores, which service writes update together."""
-    from blueprints.crm_module import _get_crm_store
-
-    return _get_serviceid_store(), _get_crm_store()
-
-def _resolve_customer_uuid_from_id(normalized_customer_id: str) -> str:
-    """Return the matching customer UUID for a customer_id when one exists."""
-    if not normalized_customer_id:
-        logger.debug("SERVICEID MODULE - Customer ID resolution skipped; empty input")
-        return ""
-
-    from blueprints.crm_module import load_customers_file
-
-    customers = load_customers_file()
-    for customer in customers:
-        if str(customer.get("customer_id") or "") == normalized_customer_id:
-            resolved_uuid = str(customer.get("uuid") or "")
-            logger.debug("SERVICEID MODULE - Resolved customer_id=%s to uuid=%s", normalized_customer_id, resolved_uuid)
-            return resolved_uuid
-
-    logger.warning("SERVICEID MODULE - Unable to resolve customer_id=%s to customer_uuid", normalized_customer_id)
-    return ""
-
-def _sync_customer_service_links(service_record: dict, previous_customer_uuid: str | None = None) -> None:
-    """Keep the linked customer record aligned with the service list."""
-    from blueprints.crm_module import load_customers_file, save_customers_file
-
-    service_id = str(service_record.get("service_id") or "").strip()
-    if not service_id:
-        logger.warning("SERVICEID MODULE - Service link sync skipped; missing service_id")
-        return
-
-    customers = load_customers_file()
-    customer_uuid = str(service_record.get("customer_uuid") or "").strip()
-    for customer in customers:
-        customer_uuid_value = str(customer.get("uuid") or "")
-        services = customer.get("services")
-        if not isinstance(services, list):
-            customer["services"] = []
-            services = customer["services"]
-
-        if previous_customer_uuid and customer_uuid_value == previous_customer_uuid and service_id in services:
-            services.remove(service_id)
-
-        if customer_uuid and customer_uuid_value == customer_uuid and service_id not in services:
-            services.append(service_id)
-
-    save_customers_file(customers)
-    logger.debug("SERVICEID MODULE - Synced linked services for service_id=%s customer_uuid=%s", service_id, customer_uuid)
-
 
 serviceid_module_bp = Blueprint("serviceid_module", __name__, url_prefix="/serviceid")
 
 # use @role_required(ROLE_ITSM_TECH)
-def load_services():
-    """Load and return configured service records."""
-    store = _get_serviceid_store()
-    services = [
-        normalize_service_record(service)
-        for service in store.load_all()
-    ]
-    logger.debug("SERVICEID MODULE - Loaded %s service records", len(services))
-    return services
-
 def generate_service_id(services):
     """Return the next service identifier in the SRV-YYYY-#### format."""
     current_year = datetime.now().strftime("%Y")
@@ -211,7 +148,7 @@ def _resolve_form_customer(updates: dict[str, object]) -> None:
     customer_id = str(updates.get("customer_id") or "").strip()
     customer_uuid = str(updates.get("customer_uuid") or "").strip()
     if not customer_uuid and customer_id:
-        updates["customer_uuid"] = _resolve_customer_uuid_from_id(customer_id)
+        updates["customer_uuid"] = resolve_customer_uuid_from_id(customer_id)
 
 
 def _apply_validated_form(
@@ -253,8 +190,6 @@ def _service_form_error(
     status_code: int = 400,
 ):
     """Render a submitted service form with validation errors."""
-    from blueprints.crm_module import load_customers_file
-
     display_service = normalize_service_record(service or {})
     display_service.update(form)
     if message is None:
@@ -355,7 +290,7 @@ def _build_service_from_csv_row(service: dict, row: dict, now_timestamp: str) ->
 @role_required(ROLE_ITSM_TECH)
 def import_services_csv():
     """Import service records from a CSV upload."""
-    with request_transaction(*_get_linked_stores()):
+    with request_transaction(*get_linked_stores()):
         return _import_services_csv()
 
 
@@ -440,7 +375,7 @@ def _import_services_csv():
             updated_service["service_id"] = generate_service_id(services)
 
         if not updated_service.get("customer_uuid") and updated_service.get("customer_id"):
-            updated_service["customer_uuid"] = _resolve_customer_uuid_from_id(str(updated_service.get("customer_id") or ""))
+            updated_service["customer_uuid"] = resolve_customer_uuid_from_id(str(updated_service.get("customer_id") or ""))
 
         if is_new_record:
             service.clear()
@@ -452,7 +387,7 @@ def _import_services_csv():
         pending_syncs.append((service, previous_customer_uuid))
 
     if imported_count or updated_count:
-        store = _get_serviceid_store()
+        store = get_serviceid_store()
         try:
             store.save_all(services)
         except Exception:
@@ -460,7 +395,7 @@ def _import_services_csv():
             raise
 
         for service, previous_customer_uuid in pending_syncs:
-            _sync_customer_service_links(service, previous_customer_uuid=previous_customer_uuid)
+            sync_customer_service_links(service, previous_customer_uuid=previous_customer_uuid)
 
     logger.info(
         "SERVICEID MODULE - CSV import processed actor=%s imported=%s updated=%s errors=%s",
@@ -521,7 +456,7 @@ def service_profile(uuid):
 @role_required(ROLE_ITSM_TECH)
 def edit_service(uuid):
     """Render and process the service edit form for a given record."""
-    with request_transaction(*_get_linked_stores()):
+    with request_transaction(*get_linked_stores()):
         return _edit_service(uuid)
 
 
@@ -536,7 +471,6 @@ def _edit_service(uuid):
 
     if request.method == "GET":
         logger.info("SERVICEID MODULE - Edit form opened actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
-        from blueprints.crm_module import load_customers_file
         return render_template(
             "serviceid/submit_new.html",
             sections=SECTIONS,
@@ -566,7 +500,7 @@ def _edit_service(uuid):
         )
         return _service_form_error(actor, form, errors, service)
 
-    store = _get_serviceid_store()
+    store = get_serviceid_store()
     try:
         updated_services = [
             updated_service
@@ -587,7 +521,7 @@ def _edit_service(uuid):
         )
 
     try:
-        _sync_customer_service_links(
+        sync_customer_service_links(
             updated_service,
             previous_customer_uuid=previous_customer_uuid or None,
         )
@@ -630,7 +564,7 @@ def _edit_service(uuid):
 @role_required(ROLE_ITSM_TECH)
 def delete_service(uuid):
     """Delete a service record and unlink it from the owning customer."""
-    with request_transaction(*_get_linked_stores()):
+    with request_transaction(*get_linked_stores()):
         return _delete_service(uuid)
 
 
@@ -646,7 +580,7 @@ def _delete_service(uuid):
     previous_customer_uuid = str(service.get("customer_uuid") or "").strip() or None
     services = [record for record in services if record.get("uuid") != uuid]
 
-    store = _get_serviceid_store()
+    store = get_serviceid_store()
     try:
         store.save_all(services)
     except Exception:
@@ -654,7 +588,7 @@ def _delete_service(uuid):
         raise
 
     if previous_customer_uuid:
-        _sync_customer_service_links({"service_id": service.get("service_id"), "customer_uuid": ""}, previous_customer_uuid=previous_customer_uuid)
+        sync_customer_service_links({"service_id": service.get("service_id"), "customer_uuid": ""}, previous_customer_uuid=previous_customer_uuid)
 
     logger.info("SERVICEID MODULE - Service deleted actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
     return redirect(url_for("serviceid_module.serviceid_dashboard"))
@@ -663,7 +597,7 @@ def _delete_service(uuid):
 @role_required(ROLE_ITSM_TECH)
 def new_service():
     """Render and process the service creation form."""
-    with request_transaction(*_get_linked_stores()):
+    with request_transaction(*get_linked_stores()):
         return _new_service()
 
 
@@ -672,7 +606,6 @@ def _new_service():
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     if request.method == "GET":
         logger.info("SERVICEID MODULE - New service form opened actor=%s", pseudonymize_actor(actor))
-        from blueprints.crm_module import load_customers_file
         return render_template(
             "serviceid/submit_new.html",
             sections=SECTIONS,
@@ -703,7 +636,7 @@ def _new_service():
         return _service_form_error(actor, form, errors)
 
     services.append(new_record)
-    store = _get_serviceid_store()
+    store = get_serviceid_store()
     try:
         store.save_all(services)
     except Exception:
@@ -723,7 +656,7 @@ def _new_service():
         )
 
     try:
-        _sync_customer_service_links(new_record)
+        sync_customer_service_links(new_record)
     except Exception:
         logger.exception(
             "SERVICEID MODULE - Service creation link sync failed "

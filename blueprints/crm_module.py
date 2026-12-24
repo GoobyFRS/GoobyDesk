@@ -13,9 +13,14 @@ from markupsafe import escape
 from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
-from storage.crm_store import CrmStore
 from local_handlers.crm_helpers import build_customer_record
-from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.customer_service_links import (
+    get_crm_store,
+    get_serviceid_store,
+    load_customers_file,
+    save_customers_file,
+    terminate_customer_services,
+)
 from local_handlers.validation import require_fields, is_valid_email
 
 logger = logging.getLogger(__name__)
@@ -23,29 +28,9 @@ crm_module_bp = Blueprint('crm_module', __name__, url_prefix='/crm')
 
 # NOTE: use @role_required(ROLE_ITSM_TECH) on routes requiring ITSM technicians
 
-def _get_crm_store():
-    """Return a CrmStore instance from loaded config."""
-    core_cfg = get_loaded_config()
-    customers_file = core_cfg["core"]["customers_file"]
-    logger.debug("CRM MODULE - Opening CRM store for file=%s", customers_file)
-    return CrmStore(customers_file)
-
-def load_customers_file():
-    """Load and return all customer records from the CRM store."""
-    store = _get_crm_store()
-    customers = store.load_all()
-    logger.debug("CRM MODULE - Loaded %s customer records", len(customers))
-    return customers
-
-def save_customers_file(customers):
-    """Persist the full customers list to the CRM store."""
-    store = _get_crm_store()
-    store.save_all(customers)
-    logger.debug("CRM MODULE - Persisted %s customer records", len(customers))
-
 def generate_customer_id(customers):
     """Return next customer identifier (CID) for this year."""
-    store = _get_crm_store()
+    store = get_crm_store()
     customer_id = store.next_customer_id(customers)
     logger.debug("CRM MODULE - Generated next customer ID=%s", customer_id)
     return customer_id
@@ -184,32 +169,6 @@ def _update_customer_record(customer: dict, form: dict) -> None:
     }
 
 
-def _terminate_customer_services(customer_uuid: str) -> None:
-    """Orphan linked service records when a customer is deleted."""
-    if not customer_uuid:
-        return
-
-    from blueprints.serviceid_module import (
-        _get_serviceid_store,
-        load_services,
-    )
-    from local_handlers.serviceid_schema import mark_service_terminated
-    from datetime import datetime
-
-    store = _get_serviceid_store()
-    services = load_services()
-    changed = False
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    for service in services:
-        if str(service.get("customer_uuid") or "") == customer_uuid:
-            service["customer_uuid"] = ""
-            mark_service_terminated(service, now)
-            changed = True
-
-    if changed:
-        store.save_all(services)
-
 # Dashboard Route
 @crm_module_bp.route("/", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
@@ -249,7 +208,7 @@ def crm_dashboard():
 @role_required(ROLE_ITSM_TECH)
 def new_customer():
     """Render the creation form or create a customer."""
-    with request_transaction(_get_crm_store()):
+    with request_transaction(get_crm_store()):
         return _new_customer()
 
 
@@ -325,9 +284,8 @@ def customer_profile(uuid):
 
     linked_services = []
     try:
-        from blueprints.serviceid_module import _get_serviceid_store
         linked_services = [
-            service for service in _get_serviceid_store().load_all()
+            service for service in get_serviceid_store().load_all()
             if str(service.get("customer_uuid") or "") == str(uuid)
         ]
     except Exception:
@@ -352,7 +310,7 @@ def customer_profile(uuid):
 @role_required(ROLE_ITSM_TECH)
 def add_customer_note(uuid):
     """Append a single worknote to a customer record."""
-    with request_transaction(_get_crm_store()):
+    with request_transaction(get_crm_store()):
         return _add_customer_note(uuid)
 
 
@@ -393,7 +351,7 @@ def _add_customer_note(uuid):
 @role_required(ROLE_ITSM_TECH)
 def edit_customer(uuid):
     """Render the edit form or update a customer."""
-    with request_transaction(_get_crm_store()):
+    with request_transaction(get_crm_store()):
         return _edit_customer(uuid)
 
 
@@ -440,9 +398,8 @@ def _edit_customer(uuid):
 @role_required(ROLE_ITSM_TECH)
 def delete_customer(uuid):
     """Delete a customer record and unlink any related services."""
-    from blueprints.serviceid_module import _get_serviceid_store
 
-    with request_transaction(_get_crm_store(), _get_serviceid_store()):
+    with request_transaction(get_crm_store(), get_serviceid_store()):
         return _delete_customer(uuid)
 
 
@@ -457,7 +414,7 @@ def _delete_customer(uuid):
 
     customers = [record for record in customers if record.get("uuid") != uuid]
     save_customers_file(customers)
-    _terminate_customer_services(uuid)
+    terminate_customer_services(uuid)
 
     logger.info("CRM MODULE - Customer deleted actor=%s customer_id=%s uuid=%s", pseudonymize_actor(actor), customer.get("customer_id"), uuid)
     return redirect(url_for("crm_module.crm_dashboard"))

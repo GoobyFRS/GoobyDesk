@@ -21,6 +21,7 @@ import blueprints.reports_module as reports_module
 import blueprints.serviceid_module as serviceid_module
 
 from app import app
+from storage.serviceid_store import ServiceIdStore
 
 class BlueprintRouteTests(unittest.TestCase):
     """Base test case for blueprint route coverage using temp JSON stores."""
@@ -1303,7 +1304,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self._set_auth_session()
 
         with patch.object(
-            serviceid_module.ServiceIdStore,
+            ServiceIdStore,
             "save_all",
             side_effect=OSError("disk unavailable"),
         ):
@@ -1341,7 +1342,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self._set_auth_session()
 
         with patch(
-            "blueprints.crm_module.save_customers_file",
+            "local_handlers.customer_service_links.save_customers_file",
             side_effect=OSError("customer storage unavailable"),
         ):
             response = self.client.post(
@@ -1708,7 +1709,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self._set_auth_session()
 
         with patch.object(
-            serviceid_module.ServiceIdStore,
+            ServiceIdStore,
             "save_all",
             side_effect=OSError("disk unavailable"),
         ):
@@ -1752,7 +1753,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self._set_auth_session()
 
         with patch(
-            "blueprints.crm_module.save_customers_file",
+            "local_handlers.customer_service_links.save_customers_file",
             side_effect=OSError("customer storage unavailable"),
         ):
             response = self.client.post(
