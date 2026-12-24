@@ -118,13 +118,14 @@ Comment out unused code. Do not delete it.
 │   └── img/      # Static Images
 ├── storage/      #
 │   ├── __init__.py      #
+│   ├── appid_store.py      # Application dependencies and licenses.
 │   ├── backup.py      #
 │   ├── changes_store.py      #
 │   ├── crm_store.py      # Customer Relations specific JSON operations.
 │   ├── employee_store.py      #
 │   ├── hr_store.py      # Employee Management specific JSON operations.
 │   ├── json_store.py      # Basic JSON atomic storage controller.
-│   ├── service_appid_store.py      # APPID specific JSON operations.
+│   ├── serviceid_store.py      # Customer services specific JSON operations.
 │   ├── ticket_store.py      # ITSM specific JSON operations.
 │   └── validator.py      #
 ├── templates/      #

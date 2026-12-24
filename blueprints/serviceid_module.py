@@ -26,23 +26,22 @@ from local_handlers.serviceid_schema import (
     validate_form,
 )
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
-from storage.service_appid_store import ServiceAppIdStore
+from storage.serviceid_store import ServiceIdStore, resolve_serviceid_file
 
 logger = logging.getLogger(__name__)
 
-def _get_service_appid_store():
+def _get_serviceid_store():
     """Return the configured service store instance with legacy compatibility."""
     cfg = get_loaded_config()
-    core_cfg = cfg.get("core", {})
-    service_file = core_cfg.get("serviceid_file") or core_cfg.get("serviceid_appid_file")
+    service_file = resolve_serviceid_file(cfg.get("core", {}))
     logger.debug("SERVICEID MODULE - Opening service store file=%s", service_file)
-    return ServiceAppIdStore(service_file)
+    return ServiceIdStore(service_file)
 
 def _get_linked_stores():
     """Return the service and customer stores, which service writes update together."""
     from blueprints.crm_module import _get_crm_store
 
-    return _get_service_appid_store(), _get_crm_store()
+    return _get_serviceid_store(), _get_crm_store()
 
 def _resolve_customer_uuid_from_id(normalized_customer_id: str) -> str:
     """Return the matching customer UUID for a customer_id when one exists."""
@@ -93,9 +92,9 @@ def _sync_customer_service_links(service_record: dict, previous_customer_uuid: s
 serviceid_module_bp = Blueprint("serviceid_module", __name__, url_prefix="/serviceid")
 
 # use @role_required(ROLE_ITSM_TECH)
-def load_service_appids():
+def load_services():
     """Load and return configured service records."""
-    store = _get_service_appid_store()
+    store = _get_serviceid_store()
     services = [
         normalize_service_record(service)
         for service in store.load_all()
@@ -389,7 +388,7 @@ def _import_services_csv():
             error="The CSV file must include a header row.",
         ), 400
 
-    services = load_service_appids()
+    services = load_services()
     imported_count = 0
     updated_count = 0
     row_errors = []
@@ -453,7 +452,7 @@ def _import_services_csv():
         pending_syncs.append((service, previous_customer_uuid))
 
     if imported_count or updated_count:
-        store = _get_service_appid_store()
+        store = _get_serviceid_store()
         try:
             store.save_all(services)
         except Exception:
@@ -484,7 +483,7 @@ def serviceid_dashboard():
     """Render the service dashboard view."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     show_all = request.args.get("show_all") == "1"
-    services = load_service_appids()
+    services = load_services()
     displayed_services = services if show_all else [
         service for service in services if not _is_terminated_service(service)
     ]
@@ -505,7 +504,7 @@ def serviceid_dashboard():
 def service_profile(uuid):
     """Render the profile for a single service record."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
-    services = load_service_appids()
+    services = load_services()
     service = next((record for record in services if record.get("uuid") == uuid), None)
     if service is None:
         logger.warning("SERVICEID MODULE - Profile lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
@@ -529,7 +528,7 @@ def edit_service(uuid):
 def _edit_service(uuid):
     """Render and process the service edit form for a given record."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
-    services = load_service_appids()
+    services = load_services()
     service = next((record for record in services if record.get("uuid") == uuid), None)
     if service is None:
         logger.warning("SERVICEID MODULE - Edit lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
@@ -567,7 +566,7 @@ def _edit_service(uuid):
         )
         return _service_form_error(actor, form, errors, service)
 
-    store = _get_service_appid_store()
+    store = _get_serviceid_store()
     try:
         updated_services = [
             updated_service
@@ -638,7 +637,7 @@ def delete_service(uuid):
 def _delete_service(uuid):
     """Delete a service record and unlink it from the owning customer."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
-    services = load_service_appids()
+    services = load_services()
     service = next((record for record in services if record.get("uuid") == uuid), None)
     if service is None:
         logger.warning("SERVICEID MODULE - Delete lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
@@ -647,7 +646,7 @@ def _delete_service(uuid):
     previous_customer_uuid = str(service.get("customer_uuid") or "").strip() or None
     services = [record for record in services if record.get("uuid") != uuid]
 
-    store = _get_service_appid_store()
+    store = _get_serviceid_store()
     try:
         store.save_all(services)
     except Exception:
@@ -683,7 +682,7 @@ def _new_service():
             customers=load_customers_file(),)
 
     form = request.form.to_dict()
-    services = load_service_appids()
+    services = load_services()
     new_record = normalize_service_record({
         "uuid": str(uuid.uuid4()),
         "service_id": generate_service_id(services),
@@ -704,7 +703,7 @@ def _new_service():
         return _service_form_error(actor, form, errors)
 
     services.append(new_record)
-    store = _get_service_appid_store()
+    store = _get_serviceid_store()
     try:
         store.save_all(services)
     except Exception:

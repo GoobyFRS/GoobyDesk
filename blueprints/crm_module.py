@@ -190,14 +190,14 @@ def _terminate_customer_services(customer_uuid: str) -> None:
         return
 
     from blueprints.serviceid_module import (
-        _get_service_appid_store,
-        load_service_appids,
+        _get_serviceid_store,
+        load_services,
     )
     from local_handlers.serviceid_schema import mark_service_terminated
     from datetime import datetime
 
-    store = _get_service_appid_store()
-    services = load_service_appids()
+    store = _get_serviceid_store()
+    services = load_services()
     changed = False
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -325,9 +325,9 @@ def customer_profile(uuid):
 
     linked_services = []
     try:
-        from blueprints.serviceid_module import _get_service_appid_store
+        from blueprints.serviceid_module import _get_serviceid_store
         linked_services = [
-            service for service in _get_service_appid_store().load_all()
+            service for service in _get_serviceid_store().load_all()
             if str(service.get("customer_uuid") or "") == str(uuid)
         ]
     except Exception:
@@ -440,9 +440,9 @@ def _edit_customer(uuid):
 @role_required(ROLE_ITSM_TECH)
 def delete_customer(uuid):
     """Delete a customer record and unlink any related services."""
-    from blueprints.serviceid_module import _get_service_appid_store
+    from blueprints.serviceid_module import _get_serviceid_store
 
-    with request_transaction(_get_crm_store(), _get_service_appid_store()):
+    with request_transaction(_get_crm_store(), _get_serviceid_store()):
         return _delete_customer(uuid)
 
 

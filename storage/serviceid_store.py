@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Service/App ID storage wrapper.
-Manages persistence and normalization for service-to-app-id mappings.
+"""ServiceID storage wrapper.
+Manages persistence and normalization for the customer services we provide.
 Accepts either a single dict or a list of dicts and normalizes to a
 list of dicts for callers.
 """
@@ -10,15 +10,32 @@ from local_handlers.local_config_loader import load_core_config
 from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
-class ServiceAppIdStore:
-    """Storage wrapper for service/app ID records."""
+def resolve_serviceid_file(core_config: dict[str, Any]) -> str:
+    """Return the configured ServiceID file path.
+
+    Installations set up before AppID had its own file only have the older
+    ``serviceid_appid_file`` key, so it is used when ``serviceid_file`` is unset.
+
+    Args:
+        core_config: The ``core`` section of configuration.yml.
+
+    Raises:
+        ValueError: Neither key is set.
+    """
+    service_file = core_config.get("serviceid_file") or core_config.get("serviceid_appid_file")
+    if not service_file:
+        raise ValueError("Configuration has no ServiceID file path.")
+    return service_file
+
+class ServiceIdStore:
+    """Storage wrapper for ServiceID records."""
 
     def __init__(self, file_path: str) -> None:
         self.store = JsonStore(file_path=file_path, default_factory=list, validator=is_list)
     @classmethod
-    def from_config(cls) -> "ServiceAppIdStore":
+    def from_config(cls) -> "ServiceIdStore":
         config = load_core_config()
-        return cls(config["core"]["serviceid_appid_file"])
+        return cls(resolve_serviceid_file(config["core"]))
 
     def transaction(self) -> DirectoryLock:
         """Return the lock to hold while loading, changing, and saving records."""

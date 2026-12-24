@@ -16,6 +16,7 @@ from local_handlers.local_config_loader import load_core_config
 from local_handlers.serviceid_schema import normalize_service_record
 from storage.backup import create_json_backup
 from storage.json_store import JsonStore
+from storage.serviceid_store import resolve_serviceid_file
 
 
 def _load_payload(path: Path) -> list[dict[str, Any]]:
@@ -67,15 +68,9 @@ def _normalize_all(
 
 
 def _configured_path() -> Path:
-    """Return the configured ServiceID/AppID JSON path."""
+    """Return the configured ServiceID JSON path."""
     core = load_core_config()["core"]
-    configured = (
-        core.get("serviceid_file")
-        or core.get("serviceid_appid_file")
-    )
-    if not configured:
-        raise ValueError("Configuration has no ServiceID file path.")
-    return Path(configured)
+    return Path(resolve_serviceid_file(core))
 
 
 def migrate_serviceid(path: str | Path, dry_run: bool = True) -> int:
