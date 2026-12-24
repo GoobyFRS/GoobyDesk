@@ -13,18 +13,15 @@ from storage.validator import is_list
 def resolve_serviceid_file(core_config: dict[str, Any]) -> str:
     """Return the configured ServiceID file path.
 
-    Installations set up before AppID had its own file only have the older
-    ``serviceid_appid_file`` key, so it is used when ``serviceid_file`` is unset.
-
     Args:
         core_config: The ``core`` section of configuration.yml.
 
     Raises:
-        ValueError: Neither key is set.
+        ValueError: ``serviceid_file`` is not set.
     """
-    service_file = core_config.get("serviceid_file") or core_config.get("serviceid_appid_file")
+    service_file = core_config.get("serviceid_file")
     if not service_file:
-        raise ValueError("Configuration has no ServiceID file path.")
+        raise ValueError("core.serviceid_file is not set in configuration.yml.")
     return service_file
 
 class ServiceIdStore:

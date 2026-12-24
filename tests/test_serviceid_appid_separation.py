@@ -16,29 +16,29 @@ TEMPLATE_CONFIG = Path(__file__).resolve().parent.parent / "example_data" / "tem
 
 
 class ServiceIdFileTests(unittest.TestCase):
-    """Validate which configuration key selects the ServiceID file."""
+    """Validate how the ServiceID file is configured."""
 
-    def test_new_key_wins_over_old_key(self):
-        """The old key is only a fallback for existing installations."""
-        cases = (
-            ({"serviceid_file": "new.json"}, "new.json"),
-            ({"serviceid_appid_file": "old.json"}, "old.json"),
-            ({"serviceid_file": "new.json", "serviceid_appid_file": "old.json"}, "new.json"),
-            ({"serviceid_file": "", "serviceid_appid_file": "old.json"}, "old.json"),
-        )
-        for core_config, expected_path in cases:
-            with self.subTest(core_config=core_config):
-                self.assertEqual(resolve_serviceid_file(core_config), expected_path)
-                config = {"core": core_config}
-                with patch("storage.serviceid_store.load_core_config", return_value=config):
-                    self.assertEqual(ServiceIdStore.from_config().store.path, Path(expected_path))
-                with patch.object(migrate_serviceid, "load_core_config", return_value=config):
-                    self.assertEqual(migrate_serviceid._configured_path(), Path(expected_path))
+    def test_configured_file_is_used(self):
+        """The store and the migration script use the configured path."""
+        config = {"core": {"serviceid_file": "services.json"}}
+
+        with patch("storage.serviceid_store.load_core_config", return_value=config):
+            self.assertEqual(ServiceIdStore.from_config().store.path, Path("services.json"))
+        with patch.object(migrate_serviceid, "load_core_config", return_value=config):
+            self.assertEqual(migrate_serviceid._configured_path(), Path("services.json"))
 
     def test_missing_keys_fail(self):
-        """No default path is guessed, even when AppID is configured."""
-        for core_config in ({}, {"serviceid_file": ""}, {"appid_file": "appid.json"}):
-            with self.subTest(core_config=core_config), self.assertRaises(ValueError):
+        """The error names the missing key, including when only the old one is set."""
+        cases = (
+            {},
+            {"serviceid_file": ""},
+            {"appid_file": "appid.json"},
+            {"serviceid_appid_file": "old.json"},
+        )
+        for core_config in cases:
+            with self.subTest(core_config=core_config), self.assertRaisesRegex(
+                ValueError, "core.serviceid_file"
+            ):
                 resolve_serviceid_file(core_config)
 
     def test_template_configures_separate_files(self):
@@ -97,14 +97,25 @@ class SeparateDashboardTests(unittest.TestCase):
         self.assertNotIn("Hosted Wiki", appid_body)
         self.assertNotIn("Shared Record", appid_body)
 
-    def test_existing_installation_keeps_services_and_has_no_appids(self):
-        """With only the old key, services still load and AppID is empty."""
-        core_config = {"serviceid_appid_file": str(self.service_file)}
+    def test_missing_appid_key_shows_no_appids(self):
+        """Without an AppID key, services still load and AppID is empty."""
+        core_config = {"serviceid_file": str(self.service_file)}
 
         self.assertIn("Hosted Wiki", self._get_body("/serviceid/", core_config))
         with self.assertLogs("blueprints.appid_module", level="WARNING"):
             appid_body = self._get_body("/appid/", core_config)
         self.assertNotIn("Shared Record", appid_body)
+
+    def test_old_key_alone_changes_no_data(self):
+        """Writes fail without touching the file the old key points to."""
+        before = self.service_file.read_bytes()
+        config = {"core": {"serviceid_appid_file": str(self.service_file)}}
+
+        with patch.dict(app.config, {"LOADED_CONFIG": config, "PROPAGATE_EXCEPTIONS": False}):
+            response = self.client.post("/serviceid/submit-new", data={"service_name": "Mail"})
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(self.service_file.read_bytes(), before)
 
     def test_missing_appid_file_is_empty(self):
         """AppID loads before its data file exists, and does not create it."""
