@@ -49,6 +49,24 @@ class WebhookHandlerTests(unittest.TestCase):
             self.assertIn("Title: Engineer - Department: Not set", str(call.args[1]))
 
     @patch.object(local_webhook_handler, "send_webhook", return_value=True)
+    def test_change_alerts_reach_every_enabled_service(self, send_webhook):
+        self.app.config["LOADED_CONFIG"]["webhooks"]["ntfy"] = {"enabled": True, "topic": "change-test"}
+        change = {"change_number": "CHG-2026-0007", "change_short_description": "Patch firewall", "change_risk": "high"}
+        cases = (
+            ("submitted", False, "Change Submitted for Approval: CHG-2026-0007", "Patch firewall - Risk: high"),
+            ("approved", True, "Change Approved: CHG-2026-0007", "EMERGENCY - Patch firewall - Risk: high"),
+        )
+        for status, is_emergency, title, message in cases:
+            with self.subTest(status=status), self.app.app_context():
+                send_webhook.reset_mock()
+                results = local_webhook_handler.notify_change_event(
+                    {**change, "change_status": status, "is_emergency": is_emergency})
+                self.assertEqual(results, {"discord": True, "slack": True, "teams365": True, "ntfy": True})
+                for call in send_webhook.call_args_list:
+                    self.assertIn(f"'{title}'", str(call.args[1]))
+                    self.assertIn(f"'{message}'", str(call.args[1]))
+
+    @patch.object(local_webhook_handler, "send_webhook", return_value=True)
     def test_enabled_discord_webhook_is_dispatched(self, send_webhook):
         with self.app.app_context():
             results = local_webhook_handler.notify_ticket_event(

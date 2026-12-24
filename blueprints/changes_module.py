@@ -35,11 +35,15 @@ from local_handlers.change_workflow import (
 )
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.local_webhook_handler import CHANGE_ALERT_TITLES, send_change_notifications
 from storage.changes_store import ChangeManagementStore, ChangesStore
 
 # Blueprint
 changes_module_bp = Blueprint("changes_module", __name__, url_prefix="/changes")
 logger = logging.getLogger(__name__)
+
+# Workflow actions that can submit or approve a change.
+ALERT_ACTIONS = {"submit", "resubmit", "approve", "authorize-emergency"}
 
 
 def _get_changes_store():
@@ -322,7 +326,7 @@ def submit_new() -> str:
         with workflow.store.changes.transaction():
             new_change = _build_change_record(request.form)
             workflow.create_draft(new_change, actor)
-            workflow.submit(new_change["change_number"], actor)
+            submitted_change = workflow.submit(new_change["change_number"], actor)
     except (OSError, ValueError) as exc:
         logger.error("CHANGES MODULE - Storage preflight failed: %s", exc)
         return render_template(
@@ -351,6 +355,8 @@ def submit_new() -> str:
         new_change["change_number"],
         actor,
     )
+    # Sent after the storage lock is released, since delivery can be slow.
+    send_change_notifications(submitted_change)
     flash(
         f"Change {new_change['change_number']} submitted successfully.",
         "success",
@@ -476,6 +482,9 @@ def _run_workflow_action(change_number: str, action: str):
         change_number,
         pseudonymize_actor(actor.actor_id),
     )
+    # A change still waiting for more approvals stays in review and sends nothing.
+    if action in ALERT_ACTIONS and updated["change_status"] in CHANGE_ALERT_TITLES:
+        send_change_notifications(updated)
     flash(
         f"Change {change_number} updated to {updated['change_status']}.",
         "success",

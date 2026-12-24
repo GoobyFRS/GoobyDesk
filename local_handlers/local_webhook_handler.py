@@ -5,6 +5,8 @@ __all__ = [
     "send_ticket_notifications",
     "notify_employee_created",
     "send_employee_notifications",
+    "notify_change_event",
+    "send_change_notifications",
     "send_webhook",
     "log_notification_results",
 ]
@@ -17,6 +19,12 @@ from urllib.parse import urlsplit
 import requests
 
 from local_handlers.local_config_loader import get_loaded_config
+
+# Change statuses that send an alert, with their alert titles.
+CHANGE_ALERT_TITLES = {
+    "submitted": "Change Submitted for Approval",
+    "approved": "Change Approved",
+}
 
 NTFY_DEFAULT_SERVER = "https://ntfy.sh"
 NTFY_DEFAULT_PRIORITY = 3
@@ -132,8 +140,18 @@ def notify_employee_created(employee_id: str, job_title: str, department: str) -
     Returns:
         Delivery success keyed by service name, for enabled services only.
     """
-    title = f"New Employee: {employee_id}"
-    message = f"Title: {job_title or 'Not set'} - Department: {department or 'Not set'}"
+    return _send_alert(
+        f"New Employee: {employee_id}",
+        f"Title: {job_title or 'Not set'} - Department: {department or 'Not set'}",
+    )
+
+
+def _send_alert(title: str, message: str) -> dict[str, bool]:
+    """Send a titled message to each enabled chat webhook service.
+
+    Returns:
+        Delivery success keyed by service name, for enabled services only.
+    """
     discord_url, slack_url, teams_url = get_webhook_urls()
 
     results = {}
@@ -181,11 +199,49 @@ def send_employee_notifications(employee_id: str, job_title: str, department: st
         logging.exception("WEBHOOK HANDLER - Failed to send notifications for employee %s", employee_id)
 
 
+def notify_change_event(change: dict) -> dict[str, bool]:
+    """Send a change alert to each enabled chat webhook service.
+
+    Args:
+        change: Change record whose status is in CHANGE_ALERT_TITLES.
+
+    Returns:
+        Delivery success keyed by service name, for enabled services only.
+
+    Raises:
+        KeyError: The change has no number or its status has no alert.
+    """
+    title = f"{CHANGE_ALERT_TITLES[change['change_status']]}: {change['change_number']}"
+    message = (
+        f"{change.get('change_short_description') or 'No description'}"
+        f" - Risk: {change.get('change_risk') or 'Not set'}"
+    )
+    if change.get("is_emergency"):
+        message = f"EMERGENCY - {message}"
+    return _send_alert(title, message)
+
+
+def send_change_notifications(change: dict) -> None:
+    """Notify every enabled service about a change and log the results.
+
+    Never raises, so a notification problem cannot fail the caller's request.
+
+    Args:
+        change: Change record whose status is in CHANGE_ALERT_TITLES.
+    """
+    change_number = change.get("change_number")
+    try:
+        results = notify_change_event(change)
+        log_notification_results(change_number, results, record_type="change")
+    except Exception:
+        logging.exception("WEBHOOK HANDLER - Failed to send notifications for change %s", change_number)
+
+
 def log_notification_results(record_id: str, results: dict, record_type: str = "ticket") -> None:
     """Log accurate aggregate results for chat webhook delivery.
 
     Args:
-        record_id: Ticket number or employee ID.
+        record_id: Ticket number, employee ID, or change number.
         results: Delivery success keyed by service name.
         record_type: Record label used in the log messages.
     """
