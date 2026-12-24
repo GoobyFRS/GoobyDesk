@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Storage locking for request handlers that load, change, and save records."""
+"""Flask request wrapper that holds store locks while a write is handled."""
 from __future__ import annotations
 
 from collections.abc import Iterator

@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 import csv
-import hashlib
 import hmac
 import io
 import logging
-import os
 import secrets
 from datetime import datetime, timezone
 
@@ -35,7 +33,7 @@ from local_handlers.change_workflow import (
     ChangeWorkflowError,
     ChangeWorkflowService,
 )
-from local_handlers.utils import resolve_preferred_name
+from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.local_config_loader import get_loaded_config
 from storage.changes_store import ChangeManagementStore, ChangesStore
 
@@ -98,14 +96,6 @@ def _change_sort_key(change: dict) -> datetime:
         except ValueError:
             return datetime.min
     return datetime.min
-
-
-def _pseudonymize_actor(name: str) -> str:
-    if not name:
-        return "actor_unknown"
-    salt = os.getenv("LOG_SALT", "")
-    short_hash = hashlib.sha256((str(name) + salt).encode()).hexdigest()[:8]
-    return f"actor_{short_hash}"
 
 
 def _parse_datetime_local(value: str) -> str | None:
@@ -355,7 +345,7 @@ def submit_new() -> str:
             form_values=request.form,
             csrf_token=_get_csrf_token(),
         ), 409
-    actor = _pseudonymize_actor(resolve_preferred_name(session.get("technician")))
+    actor = pseudonymize_actor(resolve_preferred_name(session.get("technician")))
     logger.info(
         "CHANGES MODULE - Created change %s actor=%s",
         new_change["change_number"],
@@ -456,7 +446,7 @@ def _run_workflow_action(change_number: str, action: str):
             "CHANGES MODULE - Action denied action=%s change=%s actor=%s",
             action,
             change_number,
-            _pseudonymize_actor(actor.actor_id),
+            pseudonymize_actor(actor.actor_id),
         )
         return _render_change_detail(change_number, str(exc), status_code)
     except ChangeTransitionError as exc:
@@ -484,7 +474,7 @@ def _run_workflow_action(change_number: str, action: str):
         "CHANGES MODULE - Workflow action=%s change=%s actor=%s",
         action,
         change_number,
-        _pseudonymize_actor(actor.actor_id),
+        pseudonymize_actor(actor.actor_id),
     )
     flash(
         f"Change {change_number} updated to {updated['change_status']}.",

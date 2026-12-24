@@ -4,25 +4,20 @@ from flask import Blueprint, render_template, request, session
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
 from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.utils import resolve_preferred_name
-from storage.service_appid_store import ServiceAppIdStore
+from storage.appid_store import AppIdStore
 
 appid_module_bp = Blueprint('appid_module', __name__, url_prefix='/appid')
 
 logger = logging.getLogger(__name__)
 
 
-def _get_appid_store() -> ServiceAppIdStore:
-    """Return the configured shared ServiceID/AppID store."""
-    core_config = get_loaded_config()["core"]
-    store_path = core_config.get("serviceid_appid_file") or core_config["serviceid_file"]
-    return ServiceAppIdStore(store_path)
-
-
-def _is_appid_record(record: dict) -> bool:
-    """Return whether a shared store record represents an application."""
-    app_id = str(record.get("app_id") or record.get("application_id") or "")
-    record_type = str(record.get("record_type") or record.get("type") or "").lower()
-    return app_id.startswith("APP-") or record_type in {"appid", "application"}
+def _load_appids() -> list[dict]:
+    """Return application records, or an empty list when no file is configured."""
+    appid_file = get_loaded_config()["core"].get("appid_file")
+    if not appid_file:
+        logger.warning("APPID MODULE - core.appid_file is not configured; showing no records")
+        return []
+    return AppIdStore(appid_file).load_all()
 
 
 def _is_retired_appid(record: dict) -> bool:
@@ -41,10 +36,7 @@ def _render_not_implemented():
 def appid_dashboard():
     """Render the AppID dashboard."""
     show_all = request.args.get("show_all") == "1"
-    appids = [
-        record for record in _get_appid_store().load_all()
-        if _is_appid_record(record)
-    ]
+    appids = _load_appids()
     displayed_appids = appids if show_all else [
         record for record in appids if not _is_retired_appid(record)
     ]

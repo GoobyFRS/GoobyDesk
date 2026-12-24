@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 import logging
-import hashlib
-import os
 
 from datetime import datetime
 from flask import Blueprint, render_template, request, jsonify, session
-from local_handlers.utils import resolve_preferred_name
+from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
 
 from local_handlers.local_config_loader import get_loaded_config
@@ -36,13 +34,6 @@ def _apply_ticket_status_update(record: dict, canonical_status: str, logged_in_t
     record["closure_date"] = None
     record["ticket_resolved_timestamp"] = None
     return record
-
-def _pseudonymize_actor(name: str) -> str:
-    if not name:
-        return "actor_unknown"
-    salt = os.getenv("LOG_SALT", "")
-    short_hash = hashlib.sha256((str(name) + salt).encode()).hexdigest()[:8]
-    return f"actor_{short_hash}"
 
 VALID_QUEUES = ("support", "escalation", "billing")
 
@@ -176,7 +167,7 @@ def update_ticket_status(ticket_number, ticket_status):
     )
     ticket_subject = ticket.get("ticket_subject", "No Subject Provided") if ticket else "No Subject Provided"
 
-    logger.info("ITSM MODULE - Ticket %s status updated to %s by %s", ticket_number, ticket_status, _pseudonymize_actor(logged_in_tech))
+    logger.info("ITSM MODULE - Ticket %s status updated to %s by %s", ticket_number, ticket_status, pseudonymize_actor(logged_in_tech))
 
     send_ticket_notifications(ticket_number, ticket_subject, canonical_status)
 
@@ -213,7 +204,7 @@ def add_ticket_note(ticket_number):
     if not changed:
         return jsonify({"message": "Ticket not found."}), 404
 
-    logger.info("ITSM MODULE - Note appended to %s by %s.", ticket_number, _pseudonymize_actor(note_record["author"]))
+    logger.info("ITSM MODULE - Note appended to %s by %s.", ticket_number, pseudonymize_actor(note_record["author"]))
     return jsonify({"message": "Note added successfully.", "note": note_record}), 200
 
 
@@ -240,5 +231,5 @@ def assign_ticket_to_me(ticket_number):
     if not changed:
         return jsonify({"message": "Ticket not found."}), 404
 
-    logger.info("ITSM MODULE - Ticket %s assigned to %s.", ticket_number, _pseudonymize_actor(logged_in_tech))
+    logger.info("ITSM MODULE - Ticket %s assigned to %s.", ticket_number, pseudonymize_actor(logged_in_tech))
     return jsonify({"message": f"Ticket {ticket_number} assigned to {logged_in_tech}."})

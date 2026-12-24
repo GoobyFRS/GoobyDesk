@@ -13,7 +13,8 @@ core:
   change_policy_file: "./prod_data/changes_policy.json"
   change_audit_file: "./prod_data/changes_audit.json"
   hr_file: "./prod_data/hr_file.json" # Load as HR_FILE
-  serviceid_appid_file: "./prod_data/serviceid.json" # Load as SERVICE_APPID_FILE
+  serviceid_file: "./prod_data/serviceid.json" # Customer services we provide
+  appid_file: "./prod_data/appid.json" # Application dependencies and licenses
 
 # Logging
 logging:

@@ -21,6 +21,7 @@ import blueprints.reports_module as reports_module
 import blueprints.serviceid_module as serviceid_module
 
 from app import app
+from storage.serviceid_store import ServiceIdStore
 
 class BlueprintRouteTests(unittest.TestCase):
     """Base test case for blueprint route coverage using temp JSON stores."""
@@ -244,7 +245,7 @@ class FormActionConsistencyTests(BlueprintRouteTests):
                 "customers_file": customer_file,
                 "hr_file": hr_file,
                 "employee_auth_file": auth_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
 
@@ -740,7 +741,7 @@ class CrmBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1116,7 +1117,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1191,7 +1192,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1228,7 +1229,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1268,7 +1269,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1297,13 +1298,13 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
 
         with patch.object(
-            serviceid_module.ServiceAppIdStore,
+            ServiceIdStore,
             "save_all",
             side_effect=OSError("disk unavailable"),
         ):
@@ -1335,13 +1336,13 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
 
         with patch(
-            "blueprints.crm_module.save_customers_file",
+            "local_handlers.customer_service_links.save_customers_file",
             side_effect=OSError("customer storage unavailable"),
         ):
             response = self.client.post(
@@ -1374,7 +1375,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1455,7 +1456,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1556,7 +1557,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1594,7 +1595,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1639,7 +1640,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1667,7 +1668,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1702,13 +1703,13 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
 
         with patch.object(
-            serviceid_module.ServiceAppIdStore,
+            ServiceIdStore,
             "save_all",
             side_effect=OSError("disk unavailable"),
         ):
@@ -1746,13 +1747,13 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
 
         with patch(
-            "blueprints.crm_module.save_customers_file",
+            "local_handlers.customer_service_links.save_customers_file",
             side_effect=OSError("customer storage unavailable"),
         ):
             response = self.client.post(
@@ -1800,7 +1801,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1833,7 +1834,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
@@ -1867,7 +1868,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
             "ip_address": "192.0.2.20",
         }])
         self.app.config["LOADED_CONFIG"] = {
-            "core": {"customers_file": customer_file, "serviceid_appid_file": service_file}
+            "core": {"customers_file": customer_file, "serviceid_file": service_file}
         }
         self._set_auth_session()
 
@@ -1920,7 +1921,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.app.config["LOADED_CONFIG"] = {
             "core": {
                 "customers_file": customer_file,
-                "serviceid_appid_file": service_file,
+                "serviceid_file": service_file,
             }
         }
         self._set_auth_session()
