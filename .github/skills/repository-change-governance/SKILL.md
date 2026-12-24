@@ -37,6 +37,7 @@ Before opening a pull request targeting `main`:
   every acceptance criterion.
 - Report the exact validation commands and their results.
 
-The repository governance workflow validates the issue link, patch increment,
-and revision date. Do not bypass a failed check; correct the source metadata
-or explain an intentional exception in the issue and pull request.
+The repository governance workflow validates only the issue link. Check the
+version and revision date yourself. Do not bypass a failed check; correct the
+source metadata or explain an intentional exception in the issue and pull
+request.
