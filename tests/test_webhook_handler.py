@@ -67,6 +67,27 @@ class WebhookHandlerTests(unittest.TestCase):
                     self.assertIn(f"'{message}'", str(call.args[1]))
 
     @patch.object(local_webhook_handler, "send_webhook", return_value=True)
+    def test_discord_color_matches_event(self, send_webhook):
+        ticket_colors = {"Open": 0xFF0000, "In-Progress": 0xFFFF00, "Closed": 0x00FF00}
+        change_colors = {"submitted": 0xFFA500, "approved": 0x58B9FF}
+        with self.app.app_context():
+            for status, color in ticket_colors.items():
+                with self.subTest(ticket=status):
+                    local_webhook_handler.send_discord_notification("TKT-2026-0042", "Color test", status)
+                    self.assertEqual(send_webhook.call_args.args[1]["embeds"][0]["color"], color)
+            send_webhook.reset_mock()
+            local_webhook_handler.notify_employee_created("EMP-2026-0002", "Engineer", "IT")
+            discord_call = next(call for call in send_webhook.call_args_list if call.args[2] == "Discord")
+            self.assertEqual(discord_call.args[1]["embeds"][0]["color"], 0xFF0000)
+            for status, color in change_colors.items():
+                with self.subTest(change=status):
+                    send_webhook.reset_mock()
+                    local_webhook_handler.notify_change_event(
+                        {"change_number": "CHG-2026-0007", "change_status": status})
+                    discord_call = next(call for call in send_webhook.call_args_list if call.args[2] == "Discord")
+                    self.assertEqual(discord_call.args[1]["embeds"][0]["color"], color)
+
+    @patch.object(local_webhook_handler, "send_webhook", return_value=True)
     def test_enabled_discord_webhook_is_dispatched(self, send_webhook):
         with self.app.app_context():
             results = local_webhook_handler.notify_ticket_event(

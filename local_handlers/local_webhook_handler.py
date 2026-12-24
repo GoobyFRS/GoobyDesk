@@ -26,6 +26,21 @@ CHANGE_ALERT_TITLES = {
     "approved": "Change Approved",
 }
 
+DISCORD_RED = 0xFF0000
+DISCORD_ORANGE = 0xFFA500
+DISCORD_YELLOW = 0xFFFF00
+DISCORD_GREEN = 0x00FF00
+DISCORD_BLUE = 0x58B9FF
+DISCORD_TICKET_COLORS = {
+    "open": DISCORD_RED,
+    "in-progress": DISCORD_YELLOW,
+    "closed": DISCORD_GREEN,
+}
+DISCORD_CHANGE_COLORS = {
+    "submitted": DISCORD_ORANGE,
+    "approved": DISCORD_BLUE,
+}
+
 NTFY_DEFAULT_SERVER = "https://ntfy.sh"
 NTFY_DEFAULT_PRIORITY = 3
 NTFY_TOPIC_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -143,11 +158,17 @@ def notify_employee_created(employee_id: str, job_title: str, department: str) -
     return _send_alert(
         f"New Employee: {employee_id}",
         f"Title: {job_title or 'Not set'} - Department: {department or 'Not set'}",
+        DISCORD_RED,
     )
 
 
-def _send_alert(title: str, message: str) -> dict[str, bool]:
+def _send_alert(title: str, message: str, discord_color: int) -> dict[str, bool]:
     """Send a titled message to each enabled chat webhook service.
+
+    Args:
+        title: Alert title.
+        message: Alert text.
+        discord_color: Color of the bar beside the Discord message.
 
     Returns:
         Delivery success keyed by service name, for enabled services only.
@@ -158,7 +179,7 @@ def _send_alert(title: str, message: str) -> dict[str, bool]:
     if is_enabled("discord"):
         payload = {
             "username": "GoobyDesk",
-            "embeds": [{"title": title, "description": message, "color": 0x58B9FF}],
+            "embeds": [{"title": title, "description": message, "color": discord_color}],
         }
         results["discord"] = send_webhook(discord_url, payload, "Discord")
     if is_enabled("slack"):
@@ -218,7 +239,7 @@ def notify_change_event(change: dict) -> dict[str, bool]:
     )
     if change.get("is_emergency"):
         message = f"EMERGENCY - {message}"
-    return _send_alert(title, message)
+    return _send_alert(title, message, DISCORD_CHANGE_COLORS[change["change_status"]])
 
 
 def send_change_notifications(change: dict) -> None:
@@ -356,7 +377,7 @@ def send_discord_notification(ticket_number, ticket_subject, ticket_status):
         "embeds": [
             {
                 "title": title,
-                "color": 0x58B9FF if new_ticket_status else 0xFFFF00,
+                "color": DISCORD_TICKET_COLORS.get(ticket_status.lower(), DISCORD_YELLOW),
             }
         ],
     }
