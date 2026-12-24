@@ -3,6 +3,7 @@
 import json
 import re
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from app import app
 from local_handlers.utils import verify_password
+from storage.hr_store import HrStore
 
 ALL_ROLES = ["itsm_technician", "hr_technician", "manager", "admin"]
 NAMES = {"first_name": "Sam", "last_name": "Lee", "email": "sam@example.test"}
@@ -76,6 +78,42 @@ class HrAccessTests(unittest.TestCase):
                         else:
                             self.assertEqual(response.status_code, 403)
                             self.assertEqual((self.read(self.hr_path), self.read(self.auth_path)), before)
+
+    def test_creation_sends_alert_after_locks_release(self) -> None:
+        self.sign_in("admin")
+        lock_was_free = []
+
+        def try_lock(*_args) -> None:
+            def acquire() -> None:
+                with HrStore(str(self.hr_path)).transaction():
+                    lock_was_free.append(True)
+
+            # Locks may be re-entrant per thread, so check from another one.
+            worker = threading.Thread(target=acquire, daemon=True)
+            worker.start()
+            worker.join(timeout=2)
+
+        with patch("blueprints.hr_module.send_employee_notifications", side_effect=try_lock) as notify:
+            response = self.client.post(
+                "/hr/employee/submit-new", data={**NAMES, "title": "Engineer", "department": "IT"})
+        self.assertEqual(response.status_code, 200)
+        notify.assert_called_once_with(self.read(self.hr_path)[-1]["employee_id"], "Engineer", "IT")
+        self.assertEqual(lock_was_free, [True])
+
+    def test_only_successful_creation_sends_alert(self) -> None:
+        self.sign_in("admin")
+        with patch("blueprints.hr_module.send_employee_notifications") as notify:
+            self.client.get("/hr/employee/submit-new")
+            self.client.post("/hr/employee/submit-new", data={**NAMES, "role": "root"})
+            self.edit(title="Engineer")
+        notify.assert_not_called()
+
+    def test_alert_failure_does_not_fail_creation(self) -> None:
+        self.sign_in("admin")
+        with patch("local_handlers.local_webhook_handler.notify_employee_created", side_effect=RuntimeError("hook down")):
+            response = self.client.post("/hr/employee/submit-new", data=NAMES)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(self.read(self.hr_path)), 2)
 
     def test_unknown_role_is_rejected(self) -> None:
         self.sign_in("admin")

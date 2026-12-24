@@ -34,6 +34,21 @@ class WebhookHandlerTests(unittest.TestCase):
         )
 
     @patch.object(local_webhook_handler, "send_webhook", return_value=True)
+    def test_employee_alert_reaches_every_enabled_service(self, send_webhook):
+        self.app.config["LOADED_CONFIG"]["webhooks"]["ntfy"] = {"enabled": True, "topic": "hr-test"}
+        with self.app.app_context():
+            results = local_webhook_handler.notify_employee_created("EMP-2026-0002", "Engineer", "")
+
+        self.assertEqual(results, {"discord": True, "slack": True, "teams365": True, "ntfy": True})
+        self.assertEqual(
+            [call.args[2] for call in send_webhook.call_args_list],
+            ["Discord", "Slack", "Teams365", "ntfy"],
+        )
+        for call in send_webhook.call_args_list:
+            self.assertIn("New Employee: EMP-2026-0002", str(call.args[1]))
+            self.assertIn("Title: Engineer - Department: Not set", str(call.args[1]))
+
+    @patch.object(local_webhook_handler, "send_webhook", return_value=True)
     def test_enabled_discord_webhook_is_dispatched(self, send_webhook):
         with self.app.app_context():
             results = local_webhook_handler.notify_ticket_event(
