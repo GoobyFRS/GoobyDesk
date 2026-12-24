@@ -24,16 +24,12 @@ EXPECTED_FILES = {
     "seed_serviceid.json": "prod_data/serviceid.json",
 }
 
-class PinnedSetupSourceTests(unittest.TestCase):
-    """Verify the installer source-pinning contract without system access."""
+class SetupSourceTests(unittest.TestCase):
+    """Verify the installer source contract without system access."""
 
-    def test_setup_pins_and_verifies_origin_main_revision(self):
+    def test_setup_uses_latest_main_and_verifies_source(self):
         script = SETUP_SCRIPT.read_text(encoding="utf-8")
-        self.assertIn(
-            'SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-'
-            'e8ac5e70dd08015982a6dcfbae872e957fecbd75}',
-            script,
-        )
+        self.assertIn("SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-}\n", script)
         self.assertNotIn("git clone --depth 1", script)
         self.assertIn(
             'refs/remotes/origin/main',
@@ -82,8 +78,8 @@ GIT_TEST_OPTIONS = [
 
 
 @unittest.skipUnless(BASH and shutil.which("git"), "Bash and git are required")
-class PinnedCheckoutBehaviourTests(unittest.TestCase):
-    """Run the real pinned-checkout command against a local git repository."""
+class SourceCheckoutBehaviourTests(unittest.TestCase):
+    """Run the real source selection and checkout against a local git repository."""
 
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -119,10 +115,10 @@ class PinnedCheckoutBehaviourTests(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def extract_checkout_command(self):
-        """Return the pinned checkout command as written in the setup script."""
+        """Return the checkout command as written in the setup script."""
         script = SETUP_SCRIPT.read_text(encoding="utf-8")
         match = re.search(r'run_git checkout -B main "\$SOURCE_REVISION"', script)
-        self.assertIsNotNone(match, "Pinned checkout command not found")
+        self.assertIsNotNone(match, "Checkout command not found")
         return match.group(0)
 
     def run_pinned_checkout(self, revision):
@@ -145,6 +141,101 @@ run_git() {
             text=True,
             check=False,
         )
+
+    def run_source_selection(self, fresh_install, revision=""):
+        """Run setup's fetch, revision selection and checks in the target."""
+        script = SETUP_SCRIPT.read_text(encoding="utf-8")
+        start = script.index("run_git fetch --no-tags --prune origin")
+        end = script.index('echo "Verified GoobyDesk revision: $CURRENT_REVISION"')
+        command_stubs = r"""
+set -euo pipefail
+run_git() {
+    git -c core.hooksPath=/dev/null -C "$TARGET_DIR" "$@"
+}
+"""
+        environment = os.environ.copy()
+        environment.update(GIT_TEST_ENVIRONMENT)
+        environment.update({
+            "TARGET_DIR": str(self.target),
+            "FRESH_INSTALL": "yes" if fresh_install else "no",
+            "SOURCE_REVISION": revision,
+        })
+        return subprocess.run(
+            [BASH, "-c", command_stubs + script[start:end]],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def prepare_target(self, installed_revision=None):
+        """Create the target repository, optionally at an installed commit."""
+        self.git("init", "-q", "-b", "main", str(self.target), cwd=self.root)
+        self.git("remote", "add", "origin", str(self.source), cwd=self.target)
+        if installed_revision:
+            self.git("fetch", "-q", "origin", "main", cwd=self.target)
+            self.git("checkout", "-q", "-B", "main", installed_revision, cwd=self.target)
+
+    def test_new_install_uses_latest_main(self):
+        """Without a requested commit, setup checks out the tip of main."""
+        self.prepare_target()
+
+        result = self.run_source_selection(fresh_install=True)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.target), self.newer_sha)
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD", cwd=self.target), "main")
+
+    def test_new_install_uses_requested_commit(self):
+        """A requested commit on main is installed instead of the tip."""
+        self.prepare_target()
+
+        result = self.run_source_selection(fresh_install=True, revision=self.older_sha)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.target), self.older_sha)
+
+    def test_rerun_keeps_installed_commit(self):
+        """Running setup again does not upgrade an existing installation."""
+        self.prepare_target(installed_revision=self.older_sha)
+
+        result = self.run_source_selection(fresh_install=False)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.target), self.older_sha)
+
+    def test_rerun_refuses_a_different_requested_commit(self):
+        """A requested commit must match an existing installation."""
+        self.prepare_target(installed_revision=self.older_sha)
+
+        result = self.run_source_selection(fresh_install=False, revision=self.newer_sha)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match requested", result.stderr)
+
+    def test_commit_outside_main_is_refused(self):
+        """A commit that only exists on another branch is not installed."""
+        self.git("checkout", "-q", "-b", "feature")
+        feature_sha = self.commit_file("third", "three\n")
+        self.git("checkout", "-q", "main")
+        self.prepare_target()
+
+        result = self.run_source_selection(fresh_install=True, revision=feature_sha)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not on origin/main", result.stderr)
+
+    def test_malformed_requested_commit_is_refused(self):
+        """The commit format is checked before anything else happens."""
+        environment = os.environ | {"GOOBYDESK_SOURCE_REVISION": "main"}
+
+        result = subprocess.run(
+            [BASH, str(SETUP_SCRIPT)],
+            env=environment, capture_output=True, text=True, check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be a full lowercase commit SHA", result.stderr)
 
     def test_pinned_checkout_leaves_main_at_older_revision_and_fast_forwards(self):
         self.git("init", "-q", str(self.target), cwd=self.root)
