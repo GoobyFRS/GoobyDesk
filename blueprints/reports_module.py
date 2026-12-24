@@ -126,9 +126,7 @@ logger = logging.getLogger(__name__)
 @role_required("*")
 def reports_home():
     """Render reports dashboard with ticket aggregates."""
-    from app import load_tickets
-    
-    tickets = load_tickets()
+    tickets = _get_reports_store().load_all()
     now = datetime.now()
     total_tickets = len(tickets)
     
@@ -201,9 +199,7 @@ def reports_home():
 @role_required("*")
 def export_tickets_csv():
     """Export basic ticket list as CSV for download."""
-    from app import load_tickets
-    
-    tickets = load_tickets()
+    tickets = _get_reports_store().load_all()
     output = io.StringIO()
     writer = csv.writer(output)
     

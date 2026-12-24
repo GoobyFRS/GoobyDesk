@@ -528,7 +528,7 @@ def load_hr_employees() -> list[dict]:
     Raises:
         SystemExit: If the HR database file cannot be found. This
             mirrors the fail-fast behavior used for other core data
-            files (e.g. ``load_tickets`` in app.py).
+            files.
     """
     store = _get_hr_store()
     return store.load_all()
