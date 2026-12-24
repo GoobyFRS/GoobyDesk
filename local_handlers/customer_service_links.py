@@ -27,7 +27,7 @@ def get_crm_store() -> CrmStore:
 
 
 def get_serviceid_store() -> ServiceIdStore:
-    """Return the configured service store instance with legacy compatibility."""
+    """Return a ServiceIdStore instance from loaded config."""
     cfg = get_loaded_config()
     service_file = resolve_serviceid_file(cfg.get("core", {}))
     logger.debug("SERVICEID MODULE - Opening service store file=%s", service_file)
