@@ -1,6 +1,6 @@
 name: Installer
 
-# Installs the pinned revision on a disposable Linux host, then deploys main over it.
+# Installs the latest main on a disposable Linux host, then runs a deploy of main.
 on:
   pull_request:
     branches: [main]

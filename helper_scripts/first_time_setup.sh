@@ -16,11 +16,12 @@ TARGET_DIR=${TARGET_DIR:-/var/www/GoobyDesk}
 RUNTIME_USER=goober
 RUNTIME_GROUP=goober
 LOGFILE=/var/log/goobydesk.log
-# Update this default only to a reviewed full commit SHA reachable from origin/main.
-SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-e8ac5e70dd08015982a6dcfbae872e957fecbd75}
+# New installs use the latest origin/main. To install one specific commit instead,
+# set GOOBYDESK_SOURCE_REVISION to its full SHA. It must be on origin/main.
+SOURCE_REVISION=${GOOBYDESK_SOURCE_REVISION:-}
 REPOSITORY_URL=https://github.com/GoobyFRS/GoobyDesk.git
 
-if [[ ! "$SOURCE_REVISION" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+if [ -n "$SOURCE_REVISION" ] && [[ ! "$SOURCE_REVISION" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
     echo "ERROR: GOOBYDESK_SOURCE_REVISION must be a full lowercase commit SHA" >&2
     exit 1
 fi
@@ -120,8 +121,8 @@ echo "Ensuring target parent directory exists: /var/www"
 mkdir -p /var/www
 cd /var/www/ || { echo "ERROR: Failed to navigate to /var/www/"; exit 1; }
 
-# Clone or verify the pinned GoobyDesk repository revision.
-echo "Preparing GoobyDesk source revision: $SOURCE_REVISION"
+# Clone or verify the GoobyDesk repository.
+echo "Preparing GoobyDesk source revision: ${SOURCE_REVISION:-latest main}"
 umask 022
 if [ -e "$TARGET_DIR" ] && [ ! -d "$TARGET_DIR" ]; then
     echo "ERROR: $TARGET_DIR must be a directory" >&2
@@ -202,32 +203,44 @@ if [ "$FRESH_INSTALL" = no ]; then
     done < <(run_git status --porcelain --untracked-files=all)
 fi
 
+# Use the full ref name: with --prune, a bare "main" deletes origin/main on a re-run.
 run_git fetch --no-tags --prune origin \
-    "main:refs/remotes/origin/main" || {
+    "refs/heads/main:refs/remotes/origin/main" || {
     echo "ERROR: Failed to fetch GoobyDesk main" >&2
     exit 1
 }
+if [ -z "$SOURCE_REVISION" ]; then
+    # Re-running setup keeps the installed commit; the deploy script does upgrades.
+    DEFAULT_REVISION=HEAD
+    if [ "$FRESH_INSTALL" = yes ]; then
+        DEFAULT_REVISION=refs/remotes/origin/main
+    fi
+    SOURCE_REVISION=$(run_git rev-parse --verify "$DEFAULT_REVISION") || {
+        echo "ERROR: Failed to resolve GoobyDesk revision" >&2
+        exit 1
+    }
+fi
 run_git fetch --no-tags --prune origin \
     "$SOURCE_REVISION" || {
-    echo "ERROR: Failed to resolve pinned GoobyDesk revision" >&2
+    echo "ERROR: Failed to fetch requested GoobyDesk revision" >&2
     exit 1
 }
 FETCHED_REVISION=$(run_git rev-parse FETCH_HEAD) || {
-    echo "ERROR: Failed to verify pinned GoobyDesk revision" >&2
+    echo "ERROR: Failed to verify requested GoobyDesk revision" >&2
     exit 1
 }
 if [ "$FETCHED_REVISION" != "$SOURCE_REVISION" ]; then
-    echo "ERROR: Pinned GoobyDesk revision resolved unexpectedly" >&2
+    echo "ERROR: Requested GoobyDesk revision resolved unexpectedly" >&2
     exit 1
 fi
 run_git merge-base --is-ancestor \
     "$SOURCE_REVISION" refs/remotes/origin/main || {
-    echo "ERROR: Pinned GoobyDesk revision is not on origin/main" >&2
+    echo "ERROR: Requested GoobyDesk revision is not on origin/main" >&2
     exit 1
 }
 if [ "$FRESH_INSTALL" = yes ]; then
     run_git checkout -B main "$SOURCE_REVISION" || {
-        echo "ERROR: Failed to check out pinned GoobyDesk revision" >&2
+        echo "ERROR: Failed to check out requested GoobyDesk revision" >&2
         exit 1
     }
 fi
@@ -236,7 +249,7 @@ CURRENT_REVISION=$(run_git rev-parse HEAD) || {
     exit 1
 }
 if [ "$CURRENT_REVISION" != "$SOURCE_REVISION" ]; then
-    echo "ERROR: Checkout does not match pinned GoobyDesk revision" >&2
+    echo "ERROR: Checkout does not match requested GoobyDesk revision" >&2
     exit 1
 fi
 echo "Verified GoobyDesk revision: $CURRENT_REVISION"
