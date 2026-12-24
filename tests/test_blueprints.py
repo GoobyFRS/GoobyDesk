@@ -1037,6 +1037,40 @@ class ItsmBlueprintTests(BlueprintRouteTests):
 class MediaRequestBlueprintTests(BlueprintRouteTests):
     """Validate public media request ticket creation."""
 
+    def test_media_request_sends_notification_only_when_created(self):
+        """A saved media request alerts once; a rejected one does not."""
+        tickets_file = os.path.join(self.temp_dir.name, "media_tickets.json")
+        self._write_json(tickets_file, [])
+        self.app.config["LOADED_CONFIG"] = {"core": {"tickets_file": tickets_file}}
+        form = {"requestor_name": "Alex Doe", "media_type": "Movie", "ticket_body": "Please add this film."}
+
+        with patch.object(media_request_module, "verify_turnstile_token", return_value=True), \
+                patch.object(media_request_module, "send_ticket_notifications") as notify:
+            self.client.post("/media-request/", data={**form, "ticket_body": ""})
+            notify.assert_not_called()
+            response = self.client.post("/media-request/", data=form)
+
+        self.assertIn(b"Your media request has been logged", response.data)
+        with open(tickets_file, encoding="utf-8") as ticket_handle:
+            ticket = json.load(ticket_handle)[0]
+        notify.assert_called_once_with(ticket["ticket_number"], "Media Request - Movie", "Open")
+
+    def test_every_offered_media_type_is_kept(self):
+        """Each type offered by the form should be stored as chosen."""
+        tickets_file = os.path.join(self.temp_dir.name, "media_types.json")
+        self._write_json(tickets_file, [])
+        self.app.config["LOADED_CONFIG"] = {"core": {"tickets_file": tickets_file}}
+        page = self.client.get("/media-request/").get_data(as_text=True)
+
+        for media_type in ("TV Show", "Movie", "Audio", "Other"):
+            with self.subTest(media_type=media_type):
+                self.assertIn(media_type, page)
+                self.client.post("/media-request/", data={
+                    "requestor_name": "Alex Doe", "media_type": media_type, "ticket_body": "Please add this."})
+                with open(tickets_file, encoding="utf-8") as ticket_handle:
+                    ticket = json.load(ticket_handle)[-1]
+                self.assertEqual(ticket["request_type"], media_type)
+
     def test_media_request_form_and_submission(self):
         """A valid media request form should persist a ticket and render success."""
         ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
