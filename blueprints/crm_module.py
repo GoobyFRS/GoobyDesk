@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 import csv
-import hashlib
 import io
 import json
 import logging
-import os
 import uuid
 
 from datetime import datetime
@@ -13,7 +11,7 @@ from functools import wraps
 from flask import Blueprint, render_template, request, redirect, url_for, session, Response, flash
 from markupsafe import escape
 from local_handlers.request_transaction import request_transaction
-from local_handlers.utils import resolve_preferred_name
+from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
 from storage.crm_store import CrmStore
 from local_handlers.crm_helpers import build_customer_record
@@ -44,17 +42,6 @@ def save_customers_file(customers):
     store = _get_crm_store()
     store.save_all(customers)
     logger.debug("CRM MODULE - Persisted %s customer records", len(customers))
-
-def _pseudonymize_actor(name: str) -> str:
-    """Return a stable pseudonym for a username for logging."""
-    if not name:
-        return "actor_unknown"
-    normalized_name = str(name).strip()
-    if not normalized_name:
-        return "actor_unknown"
-    salt = os.getenv("LOG_SALT", "")
-    short_hash = hashlib.sha256((normalized_name + salt).encode("utf-8")).hexdigest()[:8]
-    return f"actor_{short_hash}"
 
 def generate_customer_id(customers):
     """Return next customer identifier (CID) for this year."""
@@ -244,7 +231,7 @@ def crm_dashboard():
     }
     logger.info(
         "CRM MODULE - Dashboard loaded actor=%s total_customers=%s active_customers=%s show_all=%s",
-        _pseudonymize_actor(actor),
+        pseudonymize_actor(actor),
         total_customers,
         len(active_customers_list),
         show_all,
@@ -270,7 +257,7 @@ def _new_customer():
     """Render creation form (GET) and create a new customer (POST)."""
     actor = resolve_preferred_name(session.get("technician"))
     if request.method == "GET":
-        logger.info("CRM MODULE - Customer create form opened actor=%s", _pseudonymize_actor(actor))
+        logger.info("CRM MODULE - Customer create form opened actor=%s", pseudonymize_actor(actor))
         return render_template("crm/submit_new.html")
 
     form = {key: value for key, value in request.form.items()}
@@ -279,7 +266,7 @@ def _new_customer():
     if not ok or not is_valid_email(form.get("email")):
         logger.warning(
             "CRM MODULE - Customer creation rejected actor=%s reason=invalid_fields missing=%s",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             missing,
         )
         return render_template(
@@ -319,7 +306,7 @@ def _new_customer():
 
     customers.append(new_customer_record)
     save_customers_file(customers)
-    actor = _pseudonymize_actor(session.get('technician'))
+    actor = pseudonymize_actor(session.get('technician'))
     logger.info("CRM MODULE - Customer %s created actor=%s", new_customer_record['customer_id'], actor)
 
     return redirect(url_for("crm_module.customer_profile", uuid=new_customer_record["uuid"]))
@@ -333,7 +320,7 @@ def customer_profile(uuid):
     customers = load_customers_file()
     customer = next((cust for cust in customers if cust["uuid"] == uuid), None)
     if not customer:
-        logger.warning("CRM MODULE - Customer profile lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("CRM MODULE - Customer profile lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
     linked_services = []
@@ -348,7 +335,7 @@ def customer_profile(uuid):
 
     logger.info(
         "CRM MODULE - Customer profile viewed actor=%s customer_id=%s uuid=%s linked_services=%s",
-        _pseudonymize_actor(actor),
+        pseudonymize_actor(actor),
         customer.get("customer_id"),
         uuid,
         len(linked_services),
@@ -374,7 +361,7 @@ def _add_customer_note(uuid):
     actor = resolve_preferred_name(session.get("technician"))
     note_content = (request.form.get("note_content") or "").strip()
     if not note_content:
-        logger.warning("CRM MODULE - Empty customer note rejected actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("CRM MODULE - Empty customer note rejected actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return ("", 400)
 
     customers = load_customers_file()
@@ -393,11 +380,11 @@ def _add_customer_note(uuid):
             break
 
     if not found:
-        logger.warning("CRM MODULE - Customer note append failed actor=%s uuid=%s reason=customer_not_found", _pseudonymize_actor(actor), uuid)
+        logger.warning("CRM MODULE - Customer note append failed actor=%s uuid=%s reason=customer_not_found", pseudonymize_actor(actor), uuid)
         return ("Customer not found.", 404)
 
     save_customers_file(customers)
-    logger.info("CRM MODULE - Customer note added actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+    logger.info("CRM MODULE - Customer note added actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
     response_note = dict(note_record)
     response_note["note"] = escape(response_note.get("note", ""))
     return ({"message": "Note added successfully.", "note": response_note}, 200)
@@ -416,11 +403,11 @@ def _edit_customer(uuid):
     customers = load_customers_file()
     customer = _find_customer_by_uuid(customers, uuid)
     if customer is None:
-        logger.warning("CRM MODULE - Customer edit lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("CRM MODULE - Customer edit lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
     if request.method == "GET":
-        logger.info("CRM MODULE - Customer edit form opened actor=%s customer_id=%s uuid=%s", _pseudonymize_actor(actor), customer.get("customer_id"), uuid)
+        logger.info("CRM MODULE - Customer edit form opened actor=%s customer_id=%s uuid=%s", pseudonymize_actor(actor), customer.get("customer_id"), uuid)
         return render_template("crm/submit_new.html", customer=customer, loggedInTech=actor)
 
     form = {key: value for key, value in request.form.items()}
@@ -428,7 +415,7 @@ def _edit_customer(uuid):
     if not ok or not is_valid_email(form.get("email")):
         logger.warning(
             "CRM MODULE - Customer update rejected actor=%s customer_id=%s reason=invalid_fields",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             customer.get("customer_id"),
         )
         return render_template("crm/submit_new.html",customer=customer,
@@ -444,7 +431,7 @@ def _edit_customer(uuid):
 
     save_customers_file(customers)
     flash(f"Customer {customer.get('customer_id', uuid)} updated.", "success")
-    actor_label = _pseudonymize_actor(actor)
+    actor_label = pseudonymize_actor(actor)
     logger.info("CRM MODULE - Customer %s edited actor=%s", customer.get('customer_id'), actor_label)
     return redirect(url_for("crm_module.customer_profile", uuid=customer["uuid"]))
 
@@ -465,14 +452,14 @@ def _delete_customer(uuid):
     customers = load_customers_file()
     customer = _find_customer_by_uuid(customers, uuid)
     if customer is None:
-        logger.warning("CRM MODULE - Customer delete lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("CRM MODULE - Customer delete lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
     customers = [record for record in customers if record.get("uuid") != uuid]
     save_customers_file(customers)
     _terminate_customer_services(uuid)
 
-    logger.info("CRM MODULE - Customer deleted actor=%s customer_id=%s uuid=%s", _pseudonymize_actor(actor), customer.get("customer_id"), uuid)
+    logger.info("CRM MODULE - Customer deleted actor=%s customer_id=%s uuid=%s", pseudonymize_actor(actor), customer.get("customer_id"), uuid)
     return redirect(url_for("crm_module.crm_dashboard"))
 
 
@@ -535,7 +522,7 @@ def export_customers_csv():
         writer.writerow({field: row.get(field, "") for field in fieldnames})
 
     output.seek(0)
-    logger.info("CRM MODULE - Exported %s customer records to CSV actor=%s", len(customers), _pseudonymize_actor(resolve_preferred_name(session.get("technician"))))
+    logger.info("CRM MODULE - Exported %s customer records to CSV actor=%s", len(customers), pseudonymize_actor(resolve_preferred_name(session.get("technician"))))
     return Response(
         output.getvalue(),
         mimetype="text/csv",

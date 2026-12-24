@@ -6,8 +6,6 @@ import logging
 import secrets
 import re
 import uuid
-import hashlib
-import os
 import csv
 import io
 import json
@@ -26,7 +24,7 @@ from local_handlers.auth_decorators import (
 )
 from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.request_transaction import request_transaction
-from local_handlers.utils import hash_password, resolve_preferred_name
+from local_handlers.utils import hash_password, pseudonymize_actor, resolve_preferred_name
 from local_handlers.validation import is_valid_email, require_fields
 from storage.employee_store import EmployeeStore
 from storage.hr_store import HrStore
@@ -161,7 +159,7 @@ def _require_assignable_role(requested_role: str, current_roles: list[str]) -> N
     if not {requested_role, *current_roles} <= _get_assignable_roles():
         logger.warning(
             "HR MODULE - Access role assignment denied actor=%s requested_role=%s",
-            _pseudonymize_actor(session.get("technician")), requested_role)
+            pseudonymize_actor(session.get("technician")), requested_role)
         raise RoleAssignmentError("You do not have permission to assign this access role.")
 
 def _get_access_roles(employee: dict, auth_record: dict | None) -> list[str]:
@@ -573,14 +571,6 @@ def build_hr_stats(employees: list[dict]) -> dict:
         "expiring_certs": expiring_certs,
     }
 
-def _pseudonymize_actor(name: str) -> str:
-    """Create a short, stable actor id for logs instead of raw usernames."""
-    if not name:
-        return "actor_unknown"
-    salt = os.getenv("LOG_SALT", "")
-    short_hash = hashlib.sha256((str(name) + salt).encode()).hexdigest()[:8]
-    return f"actor_{short_hash}"
-
 def _serialize_employee_value(value):
     """Convert nested employee data to CSV-safe values."""
     if value is None:
@@ -680,7 +670,7 @@ def _edit_employee(uuid: str):
     if role_changed:
         logger.warning(
             "HR MODULE - Access role changed actor=%s uuid=%s",
-            _pseudonymize_actor(session.get("technician")), uuid)
+            pseudonymize_actor(session.get("technician")), uuid)
     flash(f"Employee {employee.get('employee_id', uuid)} updated.", "success")
     return redirect(url_for("hr_module.employee_profile", uuid=employee["uuid"]))
 
@@ -701,7 +691,7 @@ def _delete_employee(uuid: str):
     employees = store.load_all()
     employee = _find_employee_by_uuid(employees, uuid)
     if employee is None:
-        logger.warning("HR MODULE - Employee delete lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("HR MODULE - Employee delete lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
     employees = [record for record in employees if record.get("uuid") != uuid]
@@ -712,7 +702,7 @@ def _delete_employee(uuid: str):
     if len(filtered_auth_records) != len(auth_records):
         auth_store.save_all(filtered_auth_records)
 
-    logger.info("HR MODULE - Employee deleted actor=%s employee_id=%s uuid=%s", _pseudonymize_actor(actor), employee.get("employee_id"), uuid)
+    logger.info("HR MODULE - Employee deleted actor=%s employee_id=%s uuid=%s", pseudonymize_actor(actor), employee.get("employee_id"), uuid)
     return redirect(url_for("hr_module.hr_dashboard"))
 
 @hr_module_bp.route("/employee/<uuid>/reset-password", methods=["POST"])
@@ -744,7 +734,7 @@ def _reset_employee_password(uuid: str):
     auth_record["password_reset_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     store.save_all(employees)
-    actor = _pseudonymize_actor(resolve_preferred_name(session.get("technician")))
+    actor = pseudonymize_actor(resolve_preferred_name(session.get("technician")))
     logger.warning(
         "HR MODULE - Password reset performed; actor=%s target_employee_id=%s",
         actor, employee.get("employee_id"))
@@ -940,7 +930,7 @@ def export_employees_csv():
     logger.info(
         "HR MODULE - Exported %s employee records to CSV actor=%s",
         len(employees),
-        _pseudonymize_actor(resolve_preferred_name(session.get("technician"))),
+        pseudonymize_actor(resolve_preferred_name(session.get("technician"))),
     )
 
     return Response(

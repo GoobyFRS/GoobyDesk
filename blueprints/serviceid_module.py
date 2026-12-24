@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 import csv
-import hashlib
 import io
 import logging
-import os
 import uuid
 from datetime import datetime
 
@@ -27,21 +25,10 @@ from local_handlers.serviceid_schema import (
     normalize_service_record,
     validate_form,
 )
-from local_handlers.utils import resolve_preferred_name
+from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from storage.service_appid_store import ServiceAppIdStore
 
 logger = logging.getLogger(__name__)
-
-def _pseudonymize_actor(name: str | None) -> str:
-    """Return a stable opaque actor id for logging."""
-    if not name:
-        return "actor_unknown"
-    safe_name = str(name).strip()
-    if not safe_name:
-        return "actor_unknown"
-    salt = os.getenv("LOG_SALT", "")
-    short_hash = hashlib.sha256((safe_name + salt).encode("utf-8")).hexdigest()[:8]
-    return f"actor_{short_hash}"
 
 def _get_service_appid_store():
     """Return the configured service store instance with legacy compatibility."""
@@ -377,7 +364,7 @@ def _import_services_csv():
     """Import service records from a CSV upload."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     if request.method == "GET":
-        logger.info("SERVICEID MODULE - CSV import form opened actor=%s", _pseudonymize_actor(actor))
+        logger.info("SERVICEID MODULE - CSV import form opened actor=%s", pseudonymize_actor(actor))
         return render_template(
             "serviceid/import_csv.html",
             loggedInTech=actor,
@@ -385,7 +372,7 @@ def _import_services_csv():
 
     uploaded_file = request.files.get("csv_file")
     if uploaded_file is None or not uploaded_file.filename:
-        logger.warning("SERVICEID MODULE - CSV import rejected actor=%s reason=missing_file", _pseudonymize_actor(actor))
+        logger.warning("SERVICEID MODULE - CSV import rejected actor=%s reason=missing_file", pseudonymize_actor(actor))
         return render_template(
             "serviceid/import_csv.html",
             loggedInTech=actor,
@@ -395,7 +382,7 @@ def _import_services_csv():
     raw_csv = uploaded_file.stream.read().decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(raw_csv))
     if not reader.fieldnames:
-        logger.warning("SERVICEID MODULE - CSV import rejected actor=%s reason=missing_headers", _pseudonymize_actor(actor))
+        logger.warning("SERVICEID MODULE - CSV import rejected actor=%s reason=missing_headers", pseudonymize_actor(actor))
         return render_template(
             "serviceid/import_csv.html",
             loggedInTech=actor,
@@ -470,7 +457,7 @@ def _import_services_csv():
         try:
             store.save_all(services)
         except Exception:
-            logger.exception("SERVICEID MODULE - CSV import failed actor=%s", _pseudonymize_actor(actor))
+            logger.exception("SERVICEID MODULE - CSV import failed actor=%s", pseudonymize_actor(actor))
             raise
 
         for service, previous_customer_uuid in pending_syncs:
@@ -478,7 +465,7 @@ def _import_services_csv():
 
     logger.info(
         "SERVICEID MODULE - CSV import processed actor=%s imported=%s updated=%s errors=%s",
-        _pseudonymize_actor(actor),
+        pseudonymize_actor(actor),
         imported_count,
         updated_count,
         len(row_errors),
@@ -503,7 +490,7 @@ def serviceid_dashboard():
     ]
     logger.info(
         "SERVICEID MODULE - Dashboard loaded actor=%s total_services=%s visible_services=%s show_all=%s",
-        _pseudonymize_actor(actor),
+        pseudonymize_actor(actor),
         len(services),
         len(displayed_services),
         show_all,)
@@ -521,9 +508,9 @@ def service_profile(uuid):
     services = load_service_appids()
     service = next((record for record in services if record.get("uuid") == uuid), None)
     if service is None:
-        logger.warning("SERVICEID MODULE - Profile lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("SERVICEID MODULE - Profile lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
-    logger.info("SERVICEID MODULE - Service profile viewed actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+    logger.info("SERVICEID MODULE - Service profile viewed actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
     return render_template(
         "serviceid/profile.html",
         sections=SECTIONS,
@@ -545,11 +532,11 @@ def _edit_service(uuid):
     services = load_service_appids()
     service = next((record for record in services if record.get("uuid") == uuid), None)
     if service is None:
-        logger.warning("SERVICEID MODULE - Edit lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("SERVICEID MODULE - Edit lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
     if request.method == "GET":
-        logger.info("SERVICEID MODULE - Edit form opened actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+        logger.info("SERVICEID MODULE - Edit form opened actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
         from blueprints.crm_module import load_customers_file
         return render_template(
             "serviceid/submit_new.html",
@@ -574,7 +561,7 @@ def _edit_service(uuid):
         logger.warning(
             "SERVICEID MODULE - Service update rejected actor=%s "
             "service_id=%s invalid_fields=%s",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             service.get("service_id"),
             sorted(errors),
         )
@@ -590,7 +577,7 @@ def _edit_service(uuid):
         ]
         store.save_all(updated_services)
     except Exception:
-        logger.exception("SERVICEID MODULE - Service update failed actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+        logger.exception("SERVICEID MODULE - Service update failed actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
         return _service_form_error(
             actor,
             form,
@@ -609,7 +596,7 @@ def _edit_service(uuid):
         logger.exception(
             "SERVICEID MODULE - Service update link sync failed "
             "actor=%s service_id=%s uuid=%s",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             updated_service.get("service_id"),
             uuid,
         )
@@ -619,7 +606,7 @@ def _edit_service(uuid):
             logger.exception(
                 "SERVICEID MODULE - Service update rollback failed "
                 "actor=%s service_id=%s uuid=%s",
-                _pseudonymize_actor(actor),
+                pseudonymize_actor(actor),
                 updated_service.get("service_id"),
                 uuid,
             )
@@ -635,7 +622,7 @@ def _edit_service(uuid):
     service.clear()
     service.update(updated_service)
 
-    logger.info("SERVICEID MODULE - Service updated actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+    logger.info("SERVICEID MODULE - Service updated actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
     flash(f"ServiceID {service.get('service_id') or uuid} updated.", "success")
     return redirect(url_for("serviceid_module.service_profile", uuid=uuid))
 
@@ -654,7 +641,7 @@ def _delete_service(uuid):
     services = load_service_appids()
     service = next((record for record in services if record.get("uuid") == uuid), None)
     if service is None:
-        logger.warning("SERVICEID MODULE - Delete lookup failed actor=%s uuid=%s", _pseudonymize_actor(actor), uuid)
+        logger.warning("SERVICEID MODULE - Delete lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
     previous_customer_uuid = str(service.get("customer_uuid") or "").strip() or None
@@ -664,13 +651,13 @@ def _delete_service(uuid):
     try:
         store.save_all(services)
     except Exception:
-        logger.exception("SERVICEID MODULE - Service delete failed actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+        logger.exception("SERVICEID MODULE - Service delete failed actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
         raise
 
     if previous_customer_uuid:
         _sync_customer_service_links({"service_id": service.get("service_id"), "customer_uuid": ""}, previous_customer_uuid=previous_customer_uuid)
 
-    logger.info("SERVICEID MODULE - Service deleted actor=%s service_id=%s uuid=%s", _pseudonymize_actor(actor), service.get("service_id"), uuid)
+    logger.info("SERVICEID MODULE - Service deleted actor=%s service_id=%s uuid=%s", pseudonymize_actor(actor), service.get("service_id"), uuid)
     return redirect(url_for("serviceid_module.serviceid_dashboard"))
 
 @serviceid_module_bp.route("/submit-new", methods=["GET", "POST"])
@@ -685,7 +672,7 @@ def _new_service():
     """Render and process the service creation form."""
     actor = resolve_preferred_name(str(session.get("technician") or ""))
     if request.method == "GET":
-        logger.info("SERVICEID MODULE - New service form opened actor=%s", _pseudonymize_actor(actor))
+        logger.info("SERVICEID MODULE - New service form opened actor=%s", pseudonymize_actor(actor))
         from blueprints.crm_module import load_customers_file
         return render_template(
             "serviceid/submit_new.html",
@@ -711,7 +698,7 @@ def _new_service():
         logger.warning(
             "SERVICEID MODULE - Service creation rejected actor=%s "
             "invalid_fields=%s",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             sorted(errors),
         )
         return _service_form_error(actor, form, errors)
@@ -724,7 +711,7 @@ def _new_service():
         logger.exception(
             "SERVICEID MODULE - Service creation failed actor=%s "
             "service_id=%s",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             new_record.get("service_id"),
         )
         return _service_form_error(
@@ -742,7 +729,7 @@ def _new_service():
         logger.exception(
             "SERVICEID MODULE - Service creation link sync failed "
             "actor=%s service_id=%s",
-            _pseudonymize_actor(actor),
+            pseudonymize_actor(actor),
             new_record.get("service_id"),
         )
         services = [
@@ -756,7 +743,7 @@ def _new_service():
             logger.exception(
                 "SERVICEID MODULE - Service creation rollback failed "
                 "actor=%s service_id=%s",
-                _pseudonymize_actor(actor),
+                pseudonymize_actor(actor),
                 new_record.get("service_id"),
             )
         return _service_form_error(
@@ -771,7 +758,7 @@ def _new_service():
     logger.info(
         "SERVICEID MODULE - Service created actor=%s service_id=%s "
         "service_name=%s",
-        _pseudonymize_actor(actor),
+        pseudonymize_actor(actor),
         new_record.get("service_id"),
         new_record.get("service_name"),
     )

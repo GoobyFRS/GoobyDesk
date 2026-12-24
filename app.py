@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 from flask import Flask, Response, render_template, request, redirect, url_for, session, flash
-import logging, logging.config, os, uuid, hashlib
+import logging, logging.config, os, uuid
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 
-from local_handlers.utils import hash_password, verify_password, resolve_preferred_name
+from local_handlers.utils import (
+    hash_password,
+    pseudonymize_actor,
+    resolve_preferred_name,
+    verify_password,
+)
 from local_handlers.turnstile import (
     get_turnstile_site_key,
     turnstile_is_configured,
@@ -32,16 +37,6 @@ from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
 
 BUILDID=str("1.0.6")
-
-def _pseudonymize_actor(name: str) -> str:
-    """Return a stable, opaque actor id for logging (no raw usernames).
-    Uses optional LOG_SALT env var to make hashes non-identical across deployments.
-    """
-    if not name:
-        return "actor_unknown"
-    salt = os.getenv("LOG_SALT", "")
-    hash_digest = hashlib.sha256((str(name) + salt).encode()).hexdigest()[:8]
-    return f"actor_{hash_digest}"
 
 """
 Rest in Peace Alex, July 2nd 2005 - December 14th 2024
@@ -330,10 +325,10 @@ def login():
     # Find user record first (case-insensitive lookup)
     user = next((employee for employee in employees if str(employee.get("tech_username", "")).lower() == username.lower()), None)
     if user is None:
-        logging.warning("Failed login attempt (user not found) actor=%s", _pseudonymize_actor(username))
+        logging.warning("Failed login attempt (user not found) actor=%s", pseudonymize_actor(username))
         return _render_login("Invalid credentials.")
 
-    actor = _pseudonymize_actor(user["tech_username"])
+    actor = pseudonymize_actor(user["tech_username"])
     if user.get("account_locked") or user.get("login_enabled") is False:
         logging.warning("Failed login attempt (account disabled) actor=%s", actor)
         return _render_login("Invalid credentials.")

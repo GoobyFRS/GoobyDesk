@@ -4,11 +4,13 @@ Provides small, pure helpers for authentication and email parsing so
 duplicate implementations can be removed from individual modules.
 """
 from __future__ import annotations
+import hashlib
 import logging
+import os
 import bcrypt
 from email import message_from_bytes
 
-__all__ = ["hash_password", "verify_password", "extract_email_body", "resolve_preferred_name"]
+__all__ = ["hash_password", "verify_password", "extract_email_body", "pseudonymize_actor", "resolve_preferred_name"]
 
 
 def resolve_preferred_name(technician_username: str) -> str:
@@ -56,6 +58,26 @@ def resolve_preferred_name(technician_username: str) -> str:
         return hr_employee.get("preferred_name") or hr_employee.get("first_name") or technician_username
     except Exception:
         return technician_username
+
+def pseudonymize_actor(name: str | None) -> str:
+    """Return a stable, opaque actor id so logs never contain usernames.
+
+    Surrounding whitespace is ignored. The optional LOG_SALT environment
+    variable makes ids differ between deployments. It is read on each call
+    because `.env` is loaded after this module is imported.
+
+    Args:
+        name: Username or display name of the actor.
+
+    Returns:
+        An id such as ``actor_1a2b3c4d``, or ``actor_unknown`` without a name.
+    """
+    normalized_name = str(name or "").strip()
+    if not normalized_name:
+        return "actor_unknown"
+    salt = os.getenv("LOG_SALT", "")
+    digest = hashlib.sha256((normalized_name + salt).encode("utf-8")).hexdigest()
+    return f"actor_{digest[:8]}"
 
 def hash_password(plain_password: str) -> str:
     """Hash a password using bcrypt and return the UTF-8 decoded hash.
