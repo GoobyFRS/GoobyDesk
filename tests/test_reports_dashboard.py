@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from app import app
 from blueprints.reports_module import _summarize_impact_counts
+from storage.ticket_store import TicketStore
 
 
 def _extract_impact_rows(body: str) -> list[tuple[str, str]]:
@@ -123,7 +124,7 @@ class ReportsDashboardImpactRouteTests(unittest.TestCase):
             {"ticket_status": "Open"},
         ]
 
-        with patch("app.load_tickets", return_value=tickets):
+        with patch.object(TicketStore, "load_all", return_value=tickets):
             response = self.client.get("/reports/dashboard")
 
         body = response.get_data(as_text=True)
@@ -141,7 +142,7 @@ class ReportsDashboardImpactRouteTests(unittest.TestCase):
 
     def test_dashboard_renders_with_no_tickets(self):
         """An empty ticket store renders successfully with zero impact counts."""
-        with patch("app.load_tickets", return_value=[]):
+        with patch.object(TicketStore, "load_all", return_value=[]):
             response = self.client.get("/reports/dashboard")
 
         body = response.get_data(as_text=True)
@@ -151,9 +152,48 @@ class ReportsDashboardImpactRouteTests(unittest.TestCase):
             [("Critical", "0"), ("High", "0"), ("Medium", "0"), ("Low", "0")],
         )
 
+    def test_csv_export_lists_every_ticket(self):
+        """The CSV export has a header row and one row per ticket."""
+        tickets = [
+            {
+                "ticket_number": "TKT-2026-0001",
+                "ticket_subject": "Printer, jammed",
+                "ticket_status": "Closed",
+                "submission_date": "2026-12-01 09:00:00",
+                "closed_by": "alice",
+                "closure_date": "2026-12-02 10:00:00",
+            },
+            {"ticket_number": "TKT-2026-0002", "ticket_status": "Open"},
+        ]
+
+        with patch.object(TicketStore, "load_all", return_value=tickets):
+            response = self.client.get("/reports/export/csv")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/csv")
+        self.assertEqual(
+            response.get_data(as_text=True).splitlines(),
+            [
+                "Ticket Number,Subject,Status,Submission Date,Closed By,Closure Date",
+                'TKT-2026-0001,"Printer, jammed",Closed,2026-12-01 09:00:00,'
+                "alice,2026-12-02 10:00:00",
+                "TKT-2026-0002,,Open,,,",
+            ],
+        )
+
+    def test_reports_read_the_configured_ticket_file(self):
+        """Reports load tickets from the configured file."""
+        ticket_file = self.app.config["LOADED_CONFIG"]["core"]["tickets_file"]
+        with open(ticket_file, "w", encoding="utf-8") as handle:
+            json.dump([{"ticket_number": "TKT-2026-0009", "ticket_status": "Open"}], handle)
+
+        response = self.client.get("/reports/export/csv")
+
+        self.assertIn("TKT-2026-0009", response.get_data(as_text=True))
+
     def test_dashboard_omits_old_sample_labels(self):
         """Former placeholder queue labels are no longer rendered."""
-        with patch("app.load_tickets", return_value=[]):
+        with patch.object(TicketStore, "load_all", return_value=[]):
             response = self.client.get("/reports/dashboard")
 
         body = response.get_data(as_text=True)

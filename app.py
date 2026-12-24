@@ -186,14 +186,6 @@ if not CAPTCHA_ENABLED:
         "Turnstile is not fully configured; challenges are disabled or submissions will fail closed."
     )
 
-# Read/Loads the ticket file into memory. This is the original load_tickets function that works on Windows and Unix.
-def load_tickets():
-    """Load tickets from storage.
-    Returns:
-        list[dict]: All ticket records.
-    """
-    return ticket_store.load_all()
-
 # Read/Loads the employee file into memory.
 def load_employees():
     """Load employee records from storage.
