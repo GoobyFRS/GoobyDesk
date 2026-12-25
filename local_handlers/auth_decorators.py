@@ -6,6 +6,11 @@ from functools import wraps
 import logging
 from flask import session, redirect, url_for, render_template
 
+from local_handlers.account_status import is_login_blocked
+from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.utils import pseudonymize_actor
+from storage.employee_store import EmployeeStore
+
 # Role constants
 ROLE_ITSM_TECH = "itsm_technician"
 ROLE_HR_TECH = "hr_technician"
@@ -69,8 +74,58 @@ def roles_satisfy(
         return all(required_role in roles for required_role in required_roles)
     return any(required_role in roles for required_role in required_roles)
 
+def load_session_account() -> dict | None:
+    """Return the signed-in user's current login record.
+
+    The UUID must match too, because a deleted user's name can be reused.
+
+    Returns:
+        The record, or None when nobody is signed in, the login no longer
+        exists, or the account may not be used any more.
+    """
+    username = get_current_user()
+    if not username:
+        return None
+    core_config = get_loaded_config()["core"]
+    lowered_username = str(username).lower()
+    account = next(
+        (
+            employee
+            for employee in EmployeeStore(core_config["employee_auth_file"]).load_all()
+            if isinstance(employee, dict)
+            and str(employee.get("tech_username", "")).lower() == lowered_username
+            and employee.get("uuid") == session.get("employee_uuid")
+        ),
+        None,
+    )
+    if account is None or is_login_blocked(account, core_config.get("hr_file")):
+        return None
+    return account
+
+def _refresh_session() -> bool:
+    """Apply current account status and roles to the session.
+
+    Returns:
+        True when the user is signed in and may continue. Otherwise the
+        session is cleared.
+    """
+    username = get_current_user()
+    if not username:
+        return False
+    account = load_session_account()
+    if account is None:
+        logger.warning("Session ended (account unavailable) actor=%s", pseudonymize_actor(username))
+        session.clear()
+        return False
+    current_roles = resolve_employee_roles(account)
+    if session.get("roles") != current_roles:
+        session["roles"] = current_roles
+    return True
+
 def role_required(*required_roles: str, require_all: bool = False, redirect_to_login: bool = True):
     """Decorator factory to require one or more roles.
+    The login record is checked on every request, so locks, terminations, and
+    role changes apply without signing in again.
     Examples:
         @role_required(ROLE_ITSM_TECH)
         @role_required(ROLE_MANAGER, ROLE_ADMIN)
@@ -82,13 +137,13 @@ def role_required(*required_roles: str, require_all: bool = False, redirect_to_l
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
-            username = get_current_user()
-            if not username:
+            if not _refresh_session():
                 logger.debug("Unauthenticated access attempt to %s", getattr(func, "__name__", "<view>"))
                 if redirect_to_login:
                     return redirect(url_for("login"))
                 return render_template("errors/403.html"), 403
 
+            username = get_current_user()
             roles = get_current_roles()
 
             # Admins and Managers bypass explicit role checks (global access)

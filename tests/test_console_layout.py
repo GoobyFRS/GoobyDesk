@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from app import app
+from tests.session_accounts import trust_session_roles
 from local_handlers.record_views import build_change_stages, build_ticket_row
 
 
@@ -31,6 +32,7 @@ class ConsoleLayoutTests(unittest.TestCase):
     """Exercise the console through its public routes."""
 
     def setUp(self) -> None:
+        trust_session_roles(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.tickets_path = Path(self.temp_dir.name) / "tickets.json"

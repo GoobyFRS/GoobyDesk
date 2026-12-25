@@ -7,10 +7,12 @@ from unittest.mock import patch
 
 from app import app
 from local_handlers.change_workflow import ChangeWorkflowService
+from tests.session_accounts import trust_session_roles
 
 
 class ChangesWorkflowRouteTests(unittest.TestCase):
     def setUp(self) -> None:
+        trust_session_roles(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         root = Path(self.temp_dir.name)
         self.config = {

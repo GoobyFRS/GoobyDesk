@@ -31,7 +31,7 @@ from blueprints.appid_module import appid_module_bp
 from blueprints.media_request_module import media_request_module_bp
 from blueprints.tech_profiles_module import tech_profiles_bp
 from blueprints.mcp_connector_mod import mcp_connector_mod_bp
-from local_handlers.api_key_auth import is_login_blocked
+from local_handlers.account_status import is_login_blocked
 from storage.employee_store import EmployeeStore
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
@@ -303,9 +303,10 @@ def _render_login(error: str | None = None):
     )
 
 def _start_technician_session(user: dict) -> None:
-    """Store the canonical username and roles for an authenticated user."""
+    """Store the canonical username, account UUID, and roles of a user."""
     session.permanent = True
     session["technician"] = user["tech_username"]
+    session["employee_uuid"] = user.get("uuid")
     _assign_roles_to_session(user)
 
 @app.route("/login", methods=["GET", "POST"])

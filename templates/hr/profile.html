@@ -287,7 +287,7 @@
             </div>
 
             <div class="profile-extras">
-                {% if 'admin' in roles or 'manager' in roles %}
+                {% if can_reset_password %}
                     <div class="card">
                         <div class="card-header"><h3 class="card-title">Access Actions</h3></div>
                         <div class="card-body">

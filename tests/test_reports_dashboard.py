@@ -10,6 +10,7 @@ from unittest.mock import patch
 from app import app
 from blueprints.reports_module import _summarize_impact_counts
 from storage.ticket_store import TicketStore
+from tests.session_accounts import trust_session_roles
 
 
 def _extract_impact_rows(body: str) -> list[tuple[str, str]]:
@@ -90,6 +91,7 @@ class ReportsDashboardImpactRouteTests(unittest.TestCase):
 
     def setUp(self):
         """Prepare the test client, auth session and temporary changes store."""
+        trust_session_roles(self)
         self.app = app
         self.app.config["TESTING"] = True
         self.app.config["SERVER_NAME"] = "localhost.test"

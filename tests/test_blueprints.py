@@ -22,12 +22,14 @@ import blueprints.serviceid_module as serviceid_module
 
 from app import app
 from storage.serviceid_store import ServiceIdStore
+from tests.session_accounts import trust_session_roles
 
 class BlueprintRouteTests(unittest.TestCase):
     """Base test case for blueprint route coverage using temp JSON stores."""
 
     def setUp(self):
         """Prepare a test app instance and temporary backing files."""
+        trust_session_roles(self)
         self.app = app
         self.app.config["TESTING"] = True
         self.app.config["SERVER_NAME"] = "localhost.test"

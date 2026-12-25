@@ -30,5 +30,14 @@ class HrStore:
         employees = self.store.read(default=[])
         return employees if isinstance(employees, list) else []
 
+    def load_all_strict(self) -> list[dict[str, Any]]:
+        """Return employee records without hiding a damaged file.
+
+        Raises:
+            OSError: The file cannot be read.
+            ValueError: The file is not a valid JSON list.
+        """
+        return self.store.read_strict(default=[])
+
     def save_all(self, employees: list[dict[str, Any]]) -> None:
         self.store.write(employees)

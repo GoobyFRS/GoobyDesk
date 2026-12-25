@@ -183,7 +183,7 @@
                         <div class="form-row">
                             <div>
                                 <label for="status">Employment Status</label>
-                                <select id="status" name="status">
+                                <select id="status" name="status" {% if not can_manage %}disabled aria-describedby="status_help"{% endif %}>
                                     <option value="active" {% if not employee or employment.get('status') == 'active' %}selected{% endif %}>Active</option>
                                     <option value="fmla" {% if employee and employment.get('status') == 'fmla' %}selected{% endif %}>FMLA</option>
                                     <option value="leave" {% if employee and employment.get('status') == 'leave' %}selected{% endif %}>Leave</option>
@@ -191,6 +191,9 @@
                                     <option value="inactive" {% if employee and employment.get('status') == 'inactive' %}selected{% endif %}>Inactive</option>
                                     <option value="disabled" {% if employee and employment.get('status') == 'disabled' %}selected{% endif %}>Disabled</option>
                                 </select>
+                                {% if not can_manage %}
+                                <p id="status_help" class="text-muted text-muted--flush">You do not have permission to change this status.</p>
+                                {% endif %}
                             </div>
                             <div>
                                 <label for="employment_type">Employment Type</label>
@@ -395,7 +398,7 @@
 
             <div class="form-actions record-actions">
                 <button type="submit" class="submit-btn record-action">{% if employee %}Save Changes{% else %}Create Employee{% endif %}</button>
-                {% if employee %}
+                {% if employee and can_manage %}
                 <button type="submit" class="submit-btn danger-btn record-action" formaction="{{ url_for('hr_module.delete_employee', uuid=employee.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this employee record? This cannot be undone.');">Delete Record</button>
                 {% endif %}
                 <button type="submit" class="secondary-btn record-action" form="employee-cancel-form" formnovalidate>Cancel</button>

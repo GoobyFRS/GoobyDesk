@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from app import app
 from local_handlers.request_transaction import request_transaction
+from tests.session_accounts import trust_session_roles
 
 
 class CustomerServiceLinkTests(unittest.TestCase):
@@ -16,6 +17,7 @@ class CustomerServiceLinkTests(unittest.TestCase):
 
     def setUp(self):
         """Create two customers, one linked service, and a signed-in client."""
+        trust_session_roles(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         data_dir = Path(self.temp_dir.name)

@@ -7,10 +7,12 @@ import unittest
 from app import app
 from local_handlers.ticket_builder import build_ticket_record
 from storage.ticket_store import TicketStore
+from tests.session_accounts import trust_session_roles
 
 
 class TicketQueueBehaviorTests(unittest.TestCase):
     def setUp(self):
+        trust_session_roles(self)
         self.temp_file = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
         self.temp_file.write("[]")
         self.temp_file.close()
