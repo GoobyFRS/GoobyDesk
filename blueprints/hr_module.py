@@ -64,6 +64,9 @@ ASSIGNABLE_ROLES = {
     ROLE_ADMIN: tuple(ACCESS_ROLE_LABELS),
 }
 
+# Stands in for a damaged HR role, so that only admins may manage the account.
+UNREADABLE_ROLE = "unreadable"
+
 class RoleAssignmentError(PermissionError):
     """Raised when the current user may not assign or change an access role."""
 
@@ -180,7 +183,10 @@ def _get_access_roles(employee: dict, auth_record: dict | None) -> list[str]:
     auth_roles = resolve_employee_roles(auth_record) if auth_record else []
     if auth_roles:
         return auth_roles
-    hr_role = str(employee.get("access", {}).get("role") or "").strip().lower()
+    access_block = employee.get("access") or {}
+    if not isinstance(access_block, dict):
+        return [UNREADABLE_ROLE]
+    hr_role = str(access_block.get("role") or "").strip().lower()
     return [hr_role] if hr_role else []
 
 def _can_manage_account(employee: dict, auth_record: dict | None) -> bool:
@@ -573,6 +579,8 @@ logger = logging.getLogger(__name__)
 CERT_EXPIRY_WARNING_DAYS = 90  # Certifications expiring within this window are flagged.
 
 # NOTE: HR routes should require HR technician role; use `@role_required(ROLE_HR_TECH)`
+# Write handlers repeat the check inside their transaction, because the user may
+# have been locked or demoted while the request waited for its body or the lock.
 
 def load_hr_employees() -> list[dict]:
     """Load the employee roster from the HR JSON database.
@@ -687,6 +695,7 @@ def edit_employee(uuid: str):
         return _edit_employee(uuid)
 
 
+@role_required(ROLE_HR_TECH)
 def _edit_employee(uuid: str):
     """Render and process edits for an existing employee record."""
     store = _get_hr_store()
@@ -739,6 +748,7 @@ def delete_employee(uuid: str):
         return _delete_employee(uuid)
 
 
+@role_required(ROLE_HR_TECH)
 def _delete_employee(uuid: str):
     """Delete an employee record and remove any matching auth record."""
     actor = resolve_preferred_name(session.get("technician"))
@@ -754,12 +764,11 @@ def _delete_employee(uuid: str):
     if not _can_manage_account(employee, _find_auth_employee_by_uuid(auth_records, uuid)):
         return _deny_account_action("delete", employee["uuid"])
 
-    employees = [record for record in employees if record.get("uuid") != uuid]
-    store.save_all(employees)
-
+    # Remove the login first: if a save fails, no login outlives its HR record.
     filtered_auth_records = [record for record in auth_records if record.get("uuid") != uuid]
     if len(filtered_auth_records) != len(auth_records):
         auth_store.save_all(filtered_auth_records)
+    store.save_all([record for record in employees if record.get("uuid") != uuid])
 
     logger.info("HR MODULE - Employee deleted actor=%s employee_id=%s uuid=%s", pseudonymize_actor(actor), employee.get("employee_id"), uuid)
     return redirect(url_for("hr_module.hr_dashboard"))
@@ -775,6 +784,7 @@ def reset_employee_password(uuid: str):
         return _reset_employee_password(uuid)
 
 
+@role_required(ROLE_MANAGER, ROLE_ADMIN)
 def _reset_employee_password(uuid: str):
     """Reset an employee's password and render the new one once."""
     store = _get_employee_store()
@@ -815,6 +825,7 @@ def add_employee_note(uuid: str):
         return _add_employee_note(uuid)
 
 
+@role_required(ROLE_HR_TECH)
 def _add_employee_note(uuid: str):
     # Restrict: only HR technicians or Administrators may add HR notes.
     roles = session.get("roles", [])
@@ -868,6 +879,7 @@ def _notify_after_request(employee_record: dict) -> None:
         return response
 
 
+@role_required(ROLE_HR_TECH)
 def _new_employee():
     """Render form to create a new employee and handle submissions.
     GET: render the `hr/submit_new.html` form.

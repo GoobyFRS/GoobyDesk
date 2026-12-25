@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -173,6 +174,23 @@ class AccessLevelTests(AccessLevelTestCase):
                         self.assertEqual(response.status_code, 403)
                         self.assertEqual(self.stored_state(), before)
 
+    def test_unreadable_hr_role_is_admin_only(self) -> None:
+        self.write(self.auth_path, [
+            record for record in self.read(self.auth_path) if record["uuid"] != "other-tech"])
+        self.update_record(self.hr_path, "other-tech", access="admin")
+        self.log_in("hr")
+        self.assertEqual(self.client.post("/hr/employee/other-tech/delete").status_code, 403)
+        self.log_in("admin")
+        self.assertEqual(self.client.post("/hr/employee/other-tech/delete").status_code, 302)
+
+    def test_failed_delete_never_leaves_only_the_login(self) -> None:
+        self.log_in("hr")
+        with patch.object(EmployeeStore, "save_all", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.client.post("/hr/employee/other-tech/delete")
+        self.assertIsNotNone(self.find(self.hr_path, "other-tech"))
+        self.assertEqual(self.client.post("/hr/employee/other-tech/delete").status_code, 302)
+
     def test_status_change_above_level_is_refused(self) -> None:
         self.log_in("hr")
         before = self.stored_state()
@@ -213,6 +231,7 @@ class LiveSessionTests(AccessLevelTestCase):
         changes = {
             "deleted": delete_login,
             "locked": lambda: self.update_record(self.auth_path, "hr", account_locked=True),
+            "locked by hand": lambda: self.update_record(self.auth_path, "hr", account_locked="true"),
             "disabled": lambda: self.update_record(self.auth_path, "hr", login_enabled=False),
             "terminated": lambda: self.update_record(
                 self.hr_path, "hr", employment={"status": "terminated"}),
@@ -224,6 +243,42 @@ class LiveSessionTests(AccessLevelTestCase):
                 self.assertEqual(self.client.get("/hr/").status_code, 200)
                 apply_change()
                 self.assert_signed_out(self.client.get("/hr/"))
+
+    def test_reused_username_does_not_revive_a_session(self) -> None:
+        self.log_in("hr")
+        self.update_record(self.auth_path, "hr", uuid="next-hire", roles=["admin"])
+        self.assert_signed_out(self.client.get("/hr/"))
+        self.assertEqual(self.log_in("hr").status_code, 302)
+        self.assertEqual(self.client.get("/hr/").status_code, 200)
+
+    def test_actor_is_rechecked_after_waiting_for_the_lock(self) -> None:
+        changes = {
+            "locked": ({"account_locked": True}, 302),
+            "demoted": ({"roles": ["itsm_technician"]}, 403),
+        }
+        for name, (fields, expected_status) in changes.items():
+            for action in ("reset-password", "delete"):
+                with self.subTest(change=name, action=action):
+                    self.write_accounts()
+                    self.log_in("manager")
+
+                    @contextmanager
+                    def change_actor_while_waiting(*_stores):
+                        self.update_record(self.auth_path, "manager", **fields)
+                        yield
+
+                    with patch("blueprints.hr_module.request_transaction", change_actor_while_waiting):
+                        response = self.client.post(f"/hr/employee/other-tech/{action}")
+                    self.assertEqual(response.status_code, expected_status)
+                    self.assertEqual(
+                        self.find(self.auth_path, "other-tech")["password_hash"], PASSWORD_HASH)
+                    self.assertIsNotNone(self.find(self.hr_path, "other-tech"))
+
+    def test_malformed_login_records_do_not_break_pages(self) -> None:
+        self.update_record(self.auth_path, "hr", tech_username=1001)
+        self.log_in("1001")
+        self.write(self.auth_path, [None, *self.read(self.auth_path)])
+        self.assertEqual(self.client.get("/hr/").status_code, 200)
 
     def test_role_change_applies_on_next_request(self) -> None:
         self.log_in("hr")
@@ -249,8 +304,8 @@ class HrFileTests(AccessLevelTestCase):
 
     def test_damaged_file_refuses_login_session_and_api_key(self) -> None:
         headers = self.add_api_key()
-        for content in ('{"first_name": "Sam', "{}", "\ud800"):
-            with self.subTest(content=content):
+        for content in ('{"first_name": "Sam', "{}", "[null]", "\ud800", "[" * 200000):
+            with self.subTest(content=content[:20]):
                 self.write_accounts()
                 self.log_in("tech")
                 session_client = self.client

@@ -154,6 +154,7 @@ class ApiKeyTests(unittest.TestCase):
             roles = [ROLE_ITSM_TECH]
         with self.client.session_transaction() as session:
             session["technician"] = username
+            session["employee_uuid"] = "employee-uuid-1"
             session["roles"] = roles
 
     def _build_record(

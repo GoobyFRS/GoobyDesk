@@ -34,7 +34,9 @@ def load_hr_employee(hr_file: str | None, employee_uuid: str | None) -> dict | N
         return None
     try:
         hr_employees = HrStore(hr_file).load_all_strict()
-    except (OSError, ValueError) as exc:
+        if not all(isinstance(record, dict) for record in hr_employees):
+            raise ValueError("HR records must be objects.")
+    except (OSError, ValueError, RecursionError) as exc:
         # Log the error type only; parser messages could quote HR data.
         logger.critical(
             "ACCOUNT STATUS - HR file is damaged or unreadable; refusing access. error=%s",
@@ -51,7 +53,8 @@ def load_hr_employee(hr_file: str | None, employee_uuid: str | None) -> dict | N
 
 def is_account_locked(auth_employee: dict, hr_employee: dict | None) -> bool:
     """Return whether the login or HR record locks, disables, or ends access."""
-    if auth_employee.get("account_locked") is True:
+    # Hand-edited files may hold 1 or "true", so any truthy value locks.
+    if auth_employee.get("account_locked"):
         return True
     if auth_employee.get("login_enabled") is False:
         return True
@@ -60,7 +63,7 @@ def is_account_locked(auth_employee: dict, hr_employee: dict | None) -> bool:
     access_block = hr_employee.get("access")
     if not isinstance(access_block, dict):
         return _is_employment_terminated(hr_employee)
-    if access_block.get("account_locked") is True:
+    if access_block.get("account_locked"):
         return True
     if access_block.get("login_enabled") is False:
         return True

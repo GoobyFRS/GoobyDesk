@@ -134,7 +134,11 @@ class ProfileTestCase(unittest.TestCase):
 
     def sign_in(self, username: str, roles=("itsm_technician",)) -> None:
         """Put a technician in the session (roles here are deliberately untrusted)."""
+        account = next(
+            (record for record in self.read_json(self.employee_file)
+             if record["tech_username"].lower() == username.lower()), {})
         with self.client.session_transaction() as session:
+            session["employee_uuid"] = account.get("uuid")
             session["technician"] = username
             session["roles"] = list(roles)
 

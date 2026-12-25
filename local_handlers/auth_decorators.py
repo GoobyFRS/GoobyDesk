@@ -77,6 +77,8 @@ def roles_satisfy(
 def load_session_account() -> dict | None:
     """Return the signed-in user's current login record.
 
+    The UUID must match too, because a deleted user's name can be reused.
+
     Returns:
         The record, or None when nobody is signed in, the login no longer
         exists, or the account may not be used any more.
@@ -85,12 +87,14 @@ def load_session_account() -> dict | None:
     if not username:
         return None
     core_config = get_loaded_config()["core"]
-    lowered_username = username.lower()
+    lowered_username = str(username).lower()
     account = next(
         (
             employee
             for employee in EmployeeStore(core_config["employee_auth_file"]).load_all()
-            if str(employee.get("tech_username", "")).lower() == lowered_username
+            if isinstance(employee, dict)
+            and str(employee.get("tech_username", "")).lower() == lowered_username
+            and employee.get("uuid") == session.get("employee_uuid")
         ),
         None,
     )
