@@ -718,7 +718,7 @@ def _edit_employee(uuid: str):
     if _is_status_change(employee, form) and not _can_manage_account(employee, auth_record):
         logger.warning(
             "HR MODULE - Account action denied action=status_change actor=%s uuid=%s",
-            pseudonymize_actor(session.get("technician")), employee["uuid"])
+            pseudonymize_actor(session.get("technician")), uuid)
         return _render_employee_form(
             employee, "You do not have permission to change this employee's status."), 403
     try:
@@ -762,7 +762,7 @@ def _delete_employee(uuid: str):
 
     auth_records = auth_store.load_all()
     if not _can_manage_account(employee, _find_auth_employee_by_uuid(auth_records, uuid)):
-        return _deny_account_action("delete", employee["uuid"])
+        return _deny_account_action("delete", uuid)
 
     # Remove the login first: if a save fails, no login outlives its HR record.
     filtered_auth_records = [record for record in auth_records if record.get("uuid") != uuid]
@@ -794,7 +794,7 @@ def _reset_employee_password(uuid: str):
     if auth_record is None or employee is None:
         return render_template("errors/404.html"), 404
     if not _can_manage_account(employee, auth_record):
-        return _deny_account_action("password_reset", employee["uuid"])
+        return _deny_account_action("password_reset", uuid)
 
     # Generate a short-lived one-time password to show to the admin
     new_password = secrets.token_urlsafe(9)  # ~12 chars, URL-safe
