@@ -14,18 +14,18 @@ from typing import Callable
 
 from flask import current_app, g, jsonify, make_response, request
 
-from local_handlers.account_status import (
+from local_handlers.accounts import (
     HrDataUnavailableError,
+    get_account,
     is_account_locked,
     load_hr_employee,
+    resolve_employee_roles,
 )
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
     ROLE_MANAGER,
-    resolve_employee_roles,
 )
 from storage.api_key_store import ApiKeyStore
-from storage.employee_store import EmployeeStore
 
 
 API_KEY_PATTERN = re.compile(r"^gdk_([0-9a-f]{12})_([A-Za-z0-9_-]{43})$")
@@ -91,16 +91,6 @@ def _get_api_key_store() -> ApiKeyStore:
     return ApiKeyStore(file_path)
 
 
-def _get_employee_store() -> EmployeeStore:
-    config = _get_config()
-    core_config = config.get("core", {})
-    file_path = core_config.get(
-        "employee_auth_file",
-        "./prod_data/employee_auth.json",
-    )
-    return EmployeeStore(file_path)
-
-
 def _parse_api_key(auth_header: str | None) -> tuple[str, str]:
     if not auth_header or not auth_header.startswith("Bearer "):
         raise ApiKeyAuthError("malformed")
@@ -111,26 +101,6 @@ def _parse_api_key(auth_header: str | None) -> tuple[str, str]:
     if match is None:
         raise ApiKeyAuthError("malformed")
     return match.group(1), plaintext
-
-
-def _resolve_live_roles(
-    auth_employee: dict,
-    hr_employee: dict | None,
-) -> list[str]:
-    if isinstance(auth_employee.get("roles"), list):
-        return resolve_employee_roles(auth_employee)
-    fallback_role = auth_employee.get("user_role") or auth_employee.get("role")
-    if isinstance(fallback_role, str) and fallback_role.strip():
-        return resolve_employee_roles(auth_employee)
-    if hr_employee is None:
-        return []
-    access_block = hr_employee.get("access")
-    if not isinstance(access_block, dict):
-        return []
-    role = access_block.get("role")
-    if isinstance(role, str) and role:
-        return [role.strip().lower()]
-    return []
 
 
 def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
@@ -168,24 +138,18 @@ def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
     if not isinstance(employee_uuid, str) or not employee_uuid:
         raise ApiKeyAuthError("user_missing")
 
-    auth_employee = None
-    employee_store = _get_employee_store()
-    for employee in employee_store.load_all():
-        if employee.get("uuid") == employee_uuid:
-            auth_employee = employee
-            break
+    auth_employee = get_account(employee_uuid)
     if auth_employee is None:
         raise ApiKeyAuthError("user_missing")
 
     try:
-        hr_employee = load_hr_employee(
-            _get_config().get("core", {}).get("hr_file"), employee_uuid)
+        hr_employee = load_hr_employee(employee_uuid)
     except HrDataUnavailableError as exc:
         raise ApiKeyAuthError("hr_unavailable") from exc
     if is_account_locked(auth_employee, hr_employee):
         raise ApiKeyAuthError("user_disabled")
 
-    roles = tuple(_resolve_live_roles(auth_employee, hr_employee))
+    roles = tuple(resolve_employee_roles(auth_employee, hr_employee))
     username = auth_employee.get("tech_username")
     if not isinstance(username, str) or not username:
         raise ApiKeyAuthError("user_missing")

@@ -22,6 +22,7 @@ def resolve_preferred_name(technician_username: str) -> str:
         return technician_username or ""
     try:
         # Local import to avoid startup cycles
+        from local_handlers.accounts import find_by_username
         from local_handlers.local_config_loader import load_core_config
         from storage.employee_store import EmployeeStore
         from storage.hr_store import HrStore
@@ -29,15 +30,7 @@ def resolve_preferred_name(technician_username: str) -> str:
         cfg = load_core_config()
         emp_store = EmployeeStore(cfg["core"]["employee_auth_file"])
         auth_employees = emp_store.load_all()
-        lowered = technician_username.lower()
-        auth = next(
-            (
-                auth_employee
-                for auth_employee in auth_employees
-                if str(auth_employee.get("tech_username", "")).lower() == lowered
-            ),
-            None,
-        )
+        auth = find_by_username(auth_employees, technician_username)
         if not auth:
             return technician_username
         user_uuid = auth.get("uuid")

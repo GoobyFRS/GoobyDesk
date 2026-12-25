@@ -6,10 +6,12 @@ from functools import wraps
 import logging
 from flask import session, redirect, url_for, render_template
 
-from local_handlers.account_status import is_login_blocked
-from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.accounts import (
+    get_account_by_username,
+    is_login_blocked,
+    resolve_employee_roles,
+)
 from local_handlers.utils import pseudonymize_actor
-from storage.employee_store import EmployeeStore
 
 # Role constants
 ROLE_ITSM_TECH = "itsm_technician"
@@ -35,26 +37,6 @@ def get_current_roles() -> list[str]:
 def user_has_role(role: str) -> bool:
     """Check if current session has `role`."""
     return role in get_current_roles()
-
-def resolve_employee_roles(employee: dict) -> list[str]:
-    """Resolve live RBAC roles from an employee auth record.
-
-    Args:
-        employee: Employee authentication record.
-
-    Returns:
-        A list of role names, or an empty list when none are defined.
-    """
-    roles = employee.get("roles")
-    if isinstance(roles, list):
-        return [role for role in roles if isinstance(role, str)]
-
-    fallback_role = employee.get("user_role") or employee.get("role")
-    if isinstance(fallback_role, str):
-        normalized_role = fallback_role.strip().lower()
-        if normalized_role:
-            return [normalized_role]
-    return []
 
 def roles_satisfy(
     roles: list[str],
@@ -86,19 +68,10 @@ def load_session_account() -> dict | None:
     username = get_current_user()
     if not username:
         return None
-    core_config = get_loaded_config()["core"]
-    lowered_username = str(username).lower()
-    account = next(
-        (
-            employee
-            for employee in EmployeeStore(core_config["employee_auth_file"]).load_all()
-            if isinstance(employee, dict)
-            and str(employee.get("tech_username", "")).lower() == lowered_username
-            and employee.get("uuid") == session.get("employee_uuid")
-        ),
-        None,
-    )
-    if account is None or is_login_blocked(account, core_config.get("hr_file")):
+    account = get_account_by_username(username)
+    if account is None or account.get("uuid") != session.get("employee_uuid"):
+        return None
+    if is_login_blocked(account):
         return None
     return account
 
