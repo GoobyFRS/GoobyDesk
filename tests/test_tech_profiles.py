@@ -240,9 +240,11 @@ class RoutingTests(ProfileTestCase):
         self.assertEqual(self.client.get("/profile").status_code, 403)
         self.assertEqual(self.client.get("/profile/uuid-alice").status_code, 403)
 
-    def test_unknown_session_user_gets_403(self) -> None:
+    def test_unknown_session_user_goes_to_login(self) -> None:
         self.sign_in("ghost")
-        self.assertEqual(self.client.get("/profile").status_code, 403)
+        response = self.client.get("/profile")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/login"))
 
     def test_old_api_key_routes_are_gone(self) -> None:
         self.sign_in("alice")
@@ -396,18 +398,26 @@ class AdminTests(ProfileTestCase):
 class LiveCheckTests(ProfileTestCase):
     """Account status is rechecked from storage on every request."""
 
-    def test_blocked_accounts_get_403_on_get_and_post(self) -> None:
+    def assert_signed_out(self, response) -> None:
+        """Check the request was refused and the session ended."""
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/login"))
+        with self.client.session_transaction() as session:
+            self.assertNotIn("technician", session)
+
+    def test_blocked_accounts_are_signed_out_on_get_and_post(self) -> None:
         for username, profile_uuid in (("locked", "uuid-lock"), ("disabled", "uuid-off"),
                                        ("fired", "uuid-fired")):
-            self.sign_in(username)
             before = self.all_state()
             with self.subTest(username=username):
-                self.assertEqual(self.client.get(f"/profile/{profile_uuid}").status_code, 403)
-                self.assertEqual(self.client.get("/profile").status_code, 403)
+                for path in (f"/profile/{profile_uuid}", "/profile"):
+                    self.sign_in(username)
+                    self.assert_signed_out(self.client.get(path))
                 for suffix in ("/password", "/api-keys"):
+                    self.sign_in(username)
                     response = self.client.post(
                         f"/profile/{profile_uuid}{suffix}", data={"csrf_token": "x"})
-                    self.assertEqual(response.status_code, 403, suffix)
+                    self.assert_signed_out(response)
                 self.assertEqual(before, self.all_state())
 
     def test_account_locked_mid_session_is_refused(self) -> None:
@@ -417,15 +427,14 @@ class LiveCheckTests(ProfileTestCase):
         records = self.read_json(self.employee_file)
         records[0]["account_locked"] = True
         self.write_json(self.employee_file, records)
-        self.assertEqual(self.client.get("/profile/uuid-alice").status_code, 403)
-        self.assertEqual(self.post_password("uuid-alice", token=token).status_code, 403)
+        self.assert_signed_out(self.post_password("uuid-alice", token=token))
         self.assertTrue(verify_password(OLD_PASSWORD, self.employee("alice")["password_hash"]))
 
     def test_hr_termination_mid_session_is_refused(self) -> None:
         self.sign_in("alice")
         self.assertEqual(self.client.get("/profile/uuid-alice").status_code, 200)
         self.write_json(self.hr_file, [{"uuid": "uuid-alice", "employment": {"status": "terminated"}}])
-        self.assertEqual(self.client.get("/profile/uuid-alice").status_code, 403)
+        self.assert_signed_out(self.client.get("/profile/uuid-alice"))
 
     def test_demoted_admin_loses_access_mid_session(self) -> None:
         self.sign_in("root", ("admin",))

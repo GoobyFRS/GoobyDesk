@@ -12,6 +12,7 @@ from unittest.mock import patch
 from app import app
 from local_handlers.utils import verify_password
 from storage.hr_store import HrStore
+from tests.session_accounts import trust_session_roles
 
 ALL_ROLES = ["itsm_technician", "hr_technician", "manager", "admin"]
 NAMES = {"first_name": "Sam", "last_name": "Lee", "email": "sam@example.test"}
@@ -21,6 +22,7 @@ class HrAccessTests(unittest.TestCase):
     """Drive the HR routes against temporary data files."""
 
     def setUp(self) -> None:
+        trust_session_roles(self)
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.hr_path = Path(temp_dir.name) / "hr.json"

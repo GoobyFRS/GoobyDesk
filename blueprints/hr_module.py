@@ -32,6 +32,7 @@ from local_handlers.auth_decorators import (
     get_current_roles,
     resolve_employee_roles,
     role_required,
+    user_has_role,
 )
 from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.local_webhook_handler import send_employee_notifications
@@ -182,6 +183,29 @@ def _get_access_roles(employee: dict, auth_record: dict | None) -> list[str]:
     hr_role = str(employee.get("access", {}).get("role") or "").strip().lower()
     return [hr_role] if hr_role else []
 
+def _can_manage_account(employee: dict, auth_record: dict | None) -> bool:
+    """Return whether an employee is at or below the current user's level.
+
+    Admins may manage every account, including those with unknown roles.
+    """
+    if ROLE_ADMIN in get_current_roles():
+        return True
+    return set(_get_access_roles(employee, auth_record)) <= _get_assignable_roles()
+
+def _deny_account_action(action: str, employee_uuid: str) -> tuple[str, int]:
+    """Log a refused account action and return the 403 page."""
+    logger.warning(
+        "HR MODULE - Account action denied action=%s actor=%s uuid=%s",
+        action, pseudonymize_actor(session.get("technician")), employee_uuid)
+    return render_template("errors/403.html"), 403
+
+def _is_status_change(employee: dict, form: dict) -> bool:
+    """Return whether the form changes the stored employment status."""
+    if "status" not in form:
+        return False
+    current_status = employee.get("employment", {}).get("status") or "active"
+    return (_clean_form_value(form, "status") or "active") != current_status
+
 def _get_highest_role(access_roles: list[str]) -> str:
     """Return the most privileged known role, or an empty string."""
     known_roles = [role for role in ACCESS_ROLE_LABELS if role in access_roles]
@@ -218,9 +242,11 @@ def _render_employee_form(employee: dict | None = None, error: str | None = None
     """Render the create/edit form with the access roles this user may assign."""
     assignable_roles = _get_assignable_roles()
     current_roles = []
+    can_manage = True
     if employee is not None:
         auth_record = _find_auth_employee_by_uuid(_get_employee_store().load_all(), employee.get("uuid"))
         current_roles = _get_access_roles(employee, auth_record)
+        can_manage = _can_manage_account(employee, auth_record)
     return render_template(
         "hr/submit_new.html",
         employee=employee,
@@ -229,6 +255,21 @@ def _render_employee_form(employee: dict | None = None, error: str | None = None
         assignable_roles=assignable_roles,
         current_role=_get_highest_role(current_roles),
         role_locked=not set(current_roles) <= assignable_roles,
+        can_manage=can_manage,
+        loggedInTech=resolve_preferred_name(session.get("technician")),
+    )
+
+def _render_employee_profile(employee: dict, reset_password: str | None = None):
+    """Render an employee's profile with the actions this user may take."""
+    auth_record = _find_auth_employee_by_uuid(_get_employee_store().load_all(), employee.get("uuid"))
+    may_reset = user_has_role(ROLE_ADMIN) or user_has_role(ROLE_MANAGER)
+    return render_template(
+        "hr/profile.html",
+        employee=employee,
+        employee_tenure=_format_tenure(employee.get("employment", {}).get("hire_date")),
+        reset_password=reset_password,
+        can_reset_password=(
+            may_reset and auth_record is not None and _can_manage_account(employee, auth_record)),
         loggedInTech=resolve_preferred_name(session.get("technician")),
     )
 
@@ -475,7 +516,9 @@ def _update_employee_record(employee: dict, form: dict) -> None:
     employment["title"] = _clean_form_value(form, "title") or ""
     employment["business_unit"] = _clean_form_value(form, "business_unit") or ""
     employment["department"] = _clean_form_value(form, "department") or ""
-    employment["status"] = _clean_form_value(form, "status") or "active"
+    # The status field is not submitted when this user may not change it.
+    if "status" in form or not employment.get("status"):
+        employment["status"] = _clean_form_value(form, "status") or "active"
     employment["employment_type"] = _clean_form_value(form, "employment_type") or "full_time"
     employment["compensation_type"] = _clean_form_value(form, "compensation_type") or "salary"
     employment["salary"] = _clean_form_value(form, "salary")
@@ -634,12 +677,7 @@ def employee_profile(uuid: str):
     employee = _find_employee_by_uuid(employees, uuid)
     if employee is None:
         return render_template("errors/404.html"), 404
-    return render_template(
-        "hr/profile.html",
-        employee=employee,
-        employee_tenure=_format_tenure(employee.get("employment", {}).get("hire_date")),
-        loggedInTech=resolve_preferred_name(session.get("technician")),
-    )
+    return _render_employee_profile(employee)
 
 @hr_module_bp.route("/employee/<uuid>/edit", methods=["GET", "POST"])
 @role_required(ROLE_HR_TECH)
@@ -668,6 +706,12 @@ def _edit_employee(uuid: str):
     auth_store = _get_employee_store()
     auth_employees = auth_store.load_all()
     auth_record = _find_auth_employee_by_uuid(auth_employees, employee["uuid"])
+    if _is_status_change(employee, form) and not _can_manage_account(employee, auth_record):
+        logger.warning(
+            "HR MODULE - Account action denied action=status_change actor=%s uuid=%s",
+            pseudonymize_actor(session.get("technician")), employee["uuid"])
+        return _render_employee_form(
+            employee, "You do not have permission to change this employee's status."), 403
     try:
         role_changed = _apply_role_change(employee, auth_record, form)
     except RoleAssignmentError as exc:
@@ -706,10 +750,13 @@ def _delete_employee(uuid: str):
         logger.warning("HR MODULE - Employee delete lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
+    auth_records = auth_store.load_all()
+    if not _can_manage_account(employee, _find_auth_employee_by_uuid(auth_records, uuid)):
+        return _deny_account_action("delete", employee["uuid"])
+
     employees = [record for record in employees if record.get("uuid") != uuid]
     store.save_all(employees)
 
-    auth_records = auth_store.load_all()
     filtered_auth_records = [record for record in auth_records if record.get("uuid") != uuid]
     if len(filtered_auth_records) != len(auth_records):
         auth_store.save_all(filtered_auth_records)
@@ -718,21 +765,26 @@ def _delete_employee(uuid: str):
     return redirect(url_for("hr_module.hr_dashboard"))
 
 @hr_module_bp.route("/employee/<uuid>/reset-password", methods=["POST"])
-@role_required(ROLE_ADMIN)
+@role_required(ROLE_MANAGER, ROLE_ADMIN)
 def reset_employee_password(uuid: str):
-    """Admin action: reset an employee's password and show it once."""
+    """Reset a password and show it once.
+
+    Admins may reset any account; managers only those at or below their level.
+    """
     with request_transaction(_get_hr_store(), _get_employee_store()):
         return _reset_employee_password(uuid)
 
 
 def _reset_employee_password(uuid: str):
-    """Admin action: reset an employee's password and return the new password once."""
+    """Reset an employee's password and render the new one once."""
     store = _get_employee_store()
     employees = store.load_all()
     auth_record = _find_auth_employee_by_uuid(employees, uuid)
     employee = _find_employee_by_uuid(load_hr_employees(), uuid)
     if auth_record is None or employee is None:
         return render_template("errors/404.html"), 404
+    if not _can_manage_account(employee, auth_record):
+        return _deny_account_action("password_reset", employee["uuid"])
 
     # Generate a short-lived one-time password to show to the admin
     new_password = secrets.token_urlsafe(9)  # ~12 chars, URL-safe
@@ -753,13 +805,7 @@ def _reset_employee_password(uuid: str):
 
     # Show password once to admin via template variable and flash
     flash("Password reset successful - show it once below.", "success")
-    return render_template(
-        "hr/profile.html",
-        employee=employee,
-        employee_tenure=_format_tenure(employee.get("employment", {}).get("hire_date")),
-        reset_password=new_password,
-        loggedInTech=resolve_preferred_name(session.get("technician")),
-    )
+    return _render_employee_profile(employee, reset_password=new_password)
 
 @hr_module_bp.route("/employee/<uuid>/append_note", methods=["POST"])
 @role_required(ROLE_HR_TECH)
@@ -900,12 +946,7 @@ def _new_employee():
     else:
         flash(f"Employee {employee_id} created.", "success")
 
-    return render_template(
-        "hr/profile.html",
-        employee=new_record,
-        employee_tenure=_format_tenure(new_record.get("employment", {}).get("hire_date")),
-        loggedInTech=resolve_preferred_name(session.get("technician")),
-    )
+    return _render_employee_profile(new_record)
 
 @hr_module_bp.route("/export/csv", methods=["GET"])
 @role_required(ROLE_HR_TECH)

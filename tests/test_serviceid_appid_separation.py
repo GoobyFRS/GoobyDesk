@@ -11,6 +11,7 @@ import yaml
 from app import app
 from helper_scripts import migrate_serviceid
 from storage.serviceid_store import ServiceIdStore, resolve_serviceid_file
+from tests.session_accounts import trust_session_roles
 
 TEMPLATE_CONFIG = Path(__file__).resolve().parent.parent / "example_data" / "template_configuration.yml"
 
@@ -55,6 +56,7 @@ class SeparateDashboardTests(unittest.TestCase):
 
     def setUp(self):
         """Write one record per module and sign in."""
+        trust_session_roles(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         data_dir = Path(self.temp_dir.name)

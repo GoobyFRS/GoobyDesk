@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import app
+from tests.session_accounts import trust_session_roles
 
 SECRET = "test-webhook-secret"
 MONITORS = {
@@ -28,6 +29,7 @@ class WebhookTests(unittest.TestCase):
     """Post to each webhook against a temporary ticket file."""
 
     def setUp(self) -> None:
+        trust_session_roles(self)
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.ticket_path = Path(temp_dir.name) / "tickets.json"

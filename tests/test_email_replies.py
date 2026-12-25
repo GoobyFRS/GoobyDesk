@@ -11,6 +11,7 @@ from unittest.mock import patch
 from app import app
 from local_handlers import local_email_handler
 from storage.ticket_store import TicketStore
+from tests.session_accounts import trust_session_roles
 
 TICKET_NUMBER = "TKT-2026-0001"
 
@@ -70,6 +71,7 @@ class FakeImapServer:
 
 class EmailReplyTests(unittest.TestCase):
     def setUp(self):
+        trust_session_roles(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ticket_file = os.path.join(self.temp_dir.name, "tickets.json")
         self.write_tickets([{"ticket_number": TICKET_NUMBER, "ticket_subject": "Printer", "ticket_status": "Open"}])

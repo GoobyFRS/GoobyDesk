@@ -22,10 +22,10 @@ from flask import (
     url_for,
 )
 
+from local_handlers.account_status import is_login_blocked
 from local_handlers.api_key_auth import (
     format_utc,
     generate_api_key,
-    is_login_blocked,
     pseudonymize_api_actor,
 )
 from local_handlers.auth_decorators import (

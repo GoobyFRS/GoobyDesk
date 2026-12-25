@@ -8,12 +8,17 @@ import logging
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from functools import wraps
 from typing import Callable
 
 from flask import current_app, g, jsonify, make_response, request
 
+from local_handlers.account_status import (
+    HrDataUnavailableError,
+    is_account_locked,
+    load_hr_employee,
+)
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
     ROLE_MANAGER,
@@ -21,7 +26,6 @@ from local_handlers.auth_decorators import (
 )
 from storage.api_key_store import ApiKeyStore
 from storage.employee_store import EmployeeStore
-from storage.hr_store import HrStore
 
 
 API_KEY_PATTERN = re.compile(r"^gdk_([0-9a-f]{12})_([A-Za-z0-9_-]{43})$")
@@ -97,15 +101,6 @@ def _get_employee_store() -> EmployeeStore:
     return EmployeeStore(file_path)
 
 
-def _get_hr_store() -> HrStore | None:
-    config = _get_config()
-    core_config = config.get("core", {})
-    hr_file = core_config.get("hr_file")
-    if not hr_file:
-        return None
-    return HrStore(hr_file)
-
-
 def _parse_api_key(auth_header: str | None) -> tuple[str, str]:
     if not auth_header or not auth_header.startswith("Bearer "):
         raise ApiKeyAuthError("malformed")
@@ -116,79 +111,6 @@ def _parse_api_key(auth_header: str | None) -> tuple[str, str]:
     if match is None:
         raise ApiKeyAuthError("malformed")
     return match.group(1), plaintext
-
-
-def _is_account_locked(
-    auth_employee: dict,
-    hr_employee: dict | None,
-) -> bool:
-    if auth_employee.get("account_locked") is True:
-        return True
-    if auth_employee.get("login_enabled") is False:
-        return True
-    if hr_employee is None:
-        return False
-    access_block = hr_employee.get("access")
-    if not isinstance(access_block, dict):
-        return _is_employment_terminated(hr_employee)
-    if access_block.get("account_locked") is True:
-        return True
-    if access_block.get("login_enabled") is False:
-        return True
-    return _is_employment_terminated(hr_employee)
-
-
-def _is_employment_terminated(hr_employee: dict) -> bool:
-    """Return whether HR employment status currently invalidates API keys."""
-    employment = hr_employee.get("employment")
-    if not isinstance(employment, dict):
-        return False
-
-    employment_status = employment.get("status")
-    if (
-        isinstance(employment_status, str)
-        and employment_status.strip().lower() == "terminated"
-    ):
-        return True
-
-    termination_date = employment.get("termination_date")
-    if not isinstance(termination_date, str) or len(termination_date) < 10:
-        return False
-    try:
-        termination_day = date.fromisoformat(termination_date[:10])
-    except ValueError:
-        return False
-    return termination_day <= datetime.now(timezone.utc).date()
-
-
-def _get_hr_employee(hr_store: HrStore | None, employee_uuid: str) -> dict | None:
-    if hr_store is None:
-        return None
-    for hr_employee in hr_store.load_all():
-        if hr_employee.get("uuid") == employee_uuid:
-            return hr_employee
-    return None
-
-
-def is_login_blocked(auth_employee: dict, hr_file: str | None) -> bool:
-    """Return whether an account may not authenticate (locked, disabled, terminated).
-
-    Applies the same rules as API keys. A missing HR file or HR record
-    is treated as no HR restriction.
-
-    Args:
-        auth_employee: Record from the employee auth store.
-        hr_file: Path to the HR JSON file, or None when not configured.
-
-    Returns:
-        True when the account must be refused.
-    """
-    hr_store = HrStore(hr_file) if hr_file else None
-    employee_uuid = auth_employee.get("uuid")
-    hr_employee = (
-        _get_hr_employee(hr_store, employee_uuid) if employee_uuid else None
-    )
-    return _is_account_locked(auth_employee, hr_employee)
 
 
 def _resolve_live_roles(
@@ -255,8 +177,12 @@ def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
     if auth_employee is None:
         raise ApiKeyAuthError("user_missing")
 
-    hr_employee = _get_hr_employee(_get_hr_store(), employee_uuid)
-    if _is_account_locked(auth_employee, hr_employee):
+    try:
+        hr_employee = load_hr_employee(
+            _get_config().get("core", {}).get("hr_file"), employee_uuid)
+    except HrDataUnavailableError as exc:
+        raise ApiKeyAuthError("hr_unavailable") from exc
+    if is_account_locked(auth_employee, hr_employee):
         raise ApiKeyAuthError("user_disabled")
 
     roles = tuple(_resolve_live_roles(auth_employee, hr_employee))
