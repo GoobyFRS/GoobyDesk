@@ -4,7 +4,7 @@ import hmac
 import io
 import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime
 
 from flask import (
     Blueprint,
@@ -33,6 +33,14 @@ from local_handlers.change_workflow import (
     ChangeWorkflowError,
     ChangeWorkflowService,
 )
+from local_handlers.console_nav import build_console_nav
+from local_handlers.record_views import (
+    CHANGE_VIEWS,
+    ChangeRow,
+    build_change_row,
+    build_change_stages,
+    filter_changes,
+)
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.local_config_loader import get_loaded_config
 from storage.changes_store import ChangeManagementStore, ChangesStore
@@ -40,6 +48,16 @@ from storage.changes_store import ChangeManagementStore, ChangesStore
 # Blueprint
 changes_module_bp = Blueprint("changes_module", __name__, url_prefix="/changes")
 logger = logging.getLogger(__name__)
+
+# Routine next step per status, offered directly from the dashboard preview.
+NEXT_ACTIONS = {
+    "draft": "submit",
+    "submitted": "begin-review",
+    "needs_changes": "resubmit",
+    "approved": "schedule",
+    "scheduled": "start-implementation",
+    "implementing": "complete-implementation",
+}
 
 
 def _get_changes_store():
@@ -170,23 +188,54 @@ def _build_change_record(form_data) -> dict:
 @changes_module_bp.route("/", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
 def changes_home():
-    """Render the change dashboard."""
+    """Render the change dashboard with a preview of the selected change."""
     all_changes = load_changes()
     changes, view, selected_status = _filter_changes_for_dashboard(all_changes)
-    status_options = sorted(
-        {
-            str(change.get("change_status") or "draft")
-            for change in all_changes
-        }
+    rows = sorted(
+        (build_change_row(change) for change in changes),
+        key=lambda row: row.window_sort,
     )
+    selected = _select_change(changes, rows)
     return render_template(
         "changes/changes_dashboard.html",
-        changes=changes,
+        rows=rows,
         selected_view=view,
         selected_status=selected_status,
-        status_options=status_options,
-        loggedInTech=resolve_preferred_name(session.get("technician")),
+        status_options=sorted({build_change_row(change).status for change in all_changes}),
+        preview=build_change_row(selected) if selected else None,
+        stages=build_change_stages(build_change_row(selected).status) if selected else [],
+        next_action=_next_action(selected) if selected else None,
+        csrf_token=_get_csrf_token(),
+        nav=build_console_nav(f"changes:{view}", changes=all_changes),
     )
+
+
+def _select_change(changes: list[dict], rows: list[ChangeRow]) -> dict | None:
+    """Return the requested change, or the first listed one."""
+    if not rows:
+        return None
+    by_number = {str(change.get("change_number")): change for change in changes}
+    requested = request.args.get("selected", "").strip()
+    return by_number.get(requested) or by_number.get(rows[0].number)
+
+
+def _next_action(change: dict) -> str | None:
+    """Return the routine next workflow step this user may run, if any.
+
+    Approvals and actions needing a reason stay on the full change record.
+    """
+    action = NEXT_ACTIONS.get(build_change_row(change).status)
+    if action is None:
+        return None
+    try:
+        workflow = _get_workflow_service()
+        if not workflow.store.audit.verify_integrity():
+            return None
+        available = workflow.available_actions(change, _get_actor())
+    except (ChangeWorkflowError, OSError, ValueError) as exc:
+        logger.warning("CHANGES MODULE - Next action unavailable: %s", exc)
+        return None
+    return action if action in available else None
 
 
 def _filter_changes_for_dashboard(
@@ -194,74 +243,14 @@ def _filter_changes_for_dashboard(
 ) -> tuple[list[dict], str, str]:
     selected_view = request.args.get("view", "active").strip().lower()
     selected_status = request.args.get("status", "").strip().lower()
-    if selected_view not in {"all", "active", "upcoming", "current"}:
+    if selected_view not in CHANGE_VIEWS:
         selected_view = "active"
     return (
-        _filter_changes(changes, selected_view, selected_status),
+        filter_changes(changes, selected_view, selected_status),
         selected_view,
         selected_status,
     )
 
-
-def _filter_changes(
-    changes: list[dict],
-    selected_view: str,
-    selected_status: str | None,
-) -> list[dict]:
-    now = datetime.now().astimezone(timezone.utc)
-    filtered = []
-    for change in changes:
-        status = str(change.get("change_status") or "draft").lower()
-        if selected_status and status != selected_status:
-            continue
-        if (
-            selected_view in {"active", "upcoming", "current"}
-            and _is_terminal_change(change)
-        ):
-            continue
-        start_timestamp = _parse_stored_timestamp(
-            change.get("planned_start_timestamp")
-        )
-        end_timestamp = _parse_stored_timestamp(
-            change.get("planned_end_timestamp")
-        )
-        if selected_view == "upcoming":
-            if start_timestamp is None or start_timestamp <= now:
-                continue
-        if selected_view == "current":
-            in_window = (
-                start_timestamp is not None
-                and end_timestamp is not None
-                and start_timestamp <= now <= end_timestamp
-            )
-            if status != "implementing" and not in_window:
-                continue
-        filtered.append(change)
-    return filtered
-
-
-def _parse_stored_timestamp(value) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            local_timezone = datetime.now().astimezone().tzinfo
-            return parsed.replace(tzinfo=local_timezone).astimezone(
-                timezone.utc
-            )
-        return parsed.astimezone(timezone.utc)
-    except ValueError:
-        return None
-
-
-def _is_terminal_change(change: dict) -> bool:
-    status = str(change.get("change_status") or "").strip().lower()
-    return status in {
-        "closed",
-        "cancelled",
-        "rejected",
-    }
 
 @changes_module_bp.route("/<change_number>", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)

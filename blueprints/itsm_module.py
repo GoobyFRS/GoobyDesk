@@ -6,8 +6,14 @@ from flask import Blueprint, render_template, request, jsonify, session
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
 
+from local_handlers.console_nav import build_console_nav
 from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.local_webhook_handler import send_ticket_notifications
+from local_handlers.record_views import (
+    build_ticket_row,
+    filter_by_assignee,
+    filter_by_queue,
+)
 from storage.ticket_store import TicketStore
 
 def _get_ticket_store():
@@ -37,15 +43,6 @@ def _apply_ticket_status_update(record: dict, canonical_status: str, logged_in_t
 
 VALID_QUEUES = ("support", "escalation", "billing")
 
-def _filter_by_queue(tickets: list[dict], queue_name: str) -> list[dict]:
-    """Return open tickets belonging to the given queue."""
-    return [
-        ticket_record
-        for ticket_record in tickets
-        if (ticket_record.get("ticket_queue", "support") or "support").lower() == queue_name
-        and (ticket_record.get("ticket_status", "") or "").lower() != "closed"
-    ]
-
 def load_tickets():
     """Read/load the ticket JSON database into memory."""
     store = _get_ticket_store()
@@ -57,61 +54,48 @@ def save_tickets(tickets):
     store.save_all(tickets)
     logger.debug("ITSM MODULE - The Ticket JSON Database file was modified.")
 
+def _render_queue(queue_name: str) -> str:
+    """Render one ticket queue, or the technician's own tickets for ``mine``."""
+    tickets = load_tickets()
+    if queue_name == "mine":
+        title = "My tickets"
+        queue_tickets = filter_by_assignee(tickets, session.get("technician"))
+    else:
+        title = f"{queue_name.capitalize()} queue"
+        queue_tickets = filter_by_queue(tickets, queue_name)
+    rows = [build_ticket_row(ticket) for ticket in queue_tickets]
+    rows.sort(key=lambda row: row.opened, reverse=True)
+    return render_template(
+        "itsm/queue.html",
+        title=title,
+        rows=rows,
+        nav=build_console_nav(f"queue:{queue_name}", tickets=tickets),
+    )
+
 @itsm_module_bp.route("/", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
 def dashboard():
-    """Render ITSM dashboard with tickets assigned to the current technician."""
-    logged_in_tech = resolve_preferred_name(session.get("technician"))
-    tickets = load_tickets()
-    my_tickets = [
-        ticket_record
-        for ticket_record in tickets
-        if (ticket_record.get("ticket_status", "") or "").lower() != "closed"
-        and str(ticket_record.get("assigned_to") or "").casefold()
-        == str(session.get("technician") or "").casefold()
-    ]
-    return render_template(
-        "itsm/dashboard.html",
-        tickets=my_tickets,
-        loggedInTech=logged_in_tech,
-    )
+    """Render open tickets assigned to the current technician."""
+    return _render_queue("mine")
 
 @itsm_module_bp.route("/queue", methods=["GET"])
 @itsm_module_bp.route("/queue/support", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
 def queue_support():
     """Render the Support queue."""
-    tickets = load_tickets()
-    return render_template(
-        "itsm/queue.html",
-        tickets=_filter_by_queue(tickets, "support"),
-        queue_name="Support",
-        loggedInTech=resolve_preferred_name(session.get("technician")),
-    )
+    return _render_queue("support")
 
 @itsm_module_bp.route("/queue/escalation", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
 def queue_escalation():
     """Render the Escalation queue."""
-    tickets = load_tickets()
-    return render_template(
-        "itsm/queue.html",
-        tickets=_filter_by_queue(tickets, "escalation"),
-        queue_name="Escalation",
-        loggedInTech=resolve_preferred_name(session.get("technician")),
-    )
+    return _render_queue("escalation")
 
 @itsm_module_bp.route("/queue/billing", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
 def queue_billing():
     """Render the Billing queue."""
-    tickets = load_tickets()
-    return render_template(
-        "itsm/queue.html",
-        tickets=_filter_by_queue(tickets, "billing"),
-        queue_name="Billing",
-        loggedInTech=resolve_preferred_name(session.get("technician")),
-    )
+    return _render_queue("billing")
 
 @itsm_module_bp.route("/ticket/<ticket_number>")
 @role_required(ROLE_ITSM_TECH)

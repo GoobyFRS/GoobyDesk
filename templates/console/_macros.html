@@ -1,0 +1,24 @@
+{% macro sort_header(label, direction=none) %}
+<th scope="col" {% if direction %}aria-sort="{{ direction }}"{% endif %}><button type="button" class="sort-button" data-sort>{{ label }}</button></th>
+{% endmacro %}
+
+{% macro tag(label, tone) %}
+<span class="tag tone-{{ tone }}">{{ label }}</span>
+{% endmacro %}
+
+{% macro status(label, tone) %}
+<span class="status tone-{{ tone }}">{{ label }}</span>
+{% endmacro %}
+
+{% macro person(name) %}
+{% if name %}<span class="person"><span class="person-initial" aria-hidden="true">{{ name[0]|upper }}</span>{{ name }}</span>{% else %}<span class="text-muted">Unassigned</span>{% endif %}
+{% endmacro %}
+
+{% macro filter_select(name, label, options) %}
+<select data-filter="{{ name }}" aria-label="Filter by {{ label|lower }}" autocomplete="off">
+    <option value="">{{ label }}</option>
+    {% for option in options %}
+    <option value="{{ option }}">{{ option or "Unassigned" }}</option>
+    {% endfor %}
+</select>
+{% endmacro %}

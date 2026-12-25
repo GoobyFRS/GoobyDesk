@@ -1,0 +1,58 @@
+{# Technician console layout. Pages extend this and pass `nav` from build_console_nav(). #}
+{% macro nav_section(title, links) %}
+<h2>{{ title }}</h2>
+<ul>
+    {% for link in links %}
+    <li>
+        <a href="{{ link.url }}" {% if link.is_active %}aria-current="page"{% endif %}>
+            <span>{{ link.label }}</span>
+            {% if link.count is not none %}<span class="nav-count">{{ link.count }}</span>{% endif %}
+        </a>
+    </li>
+    {% endfor %}
+</ul>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="author" content="Matt Faulkner">
+    <meta name="description" content="GoobyDesk technician console">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#161b22">
+    <meta http-equiv="refresh" content="600">
+    <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+    <script src="{{ url_for('static', filename='console.js') }}" defer></script>
+    <title>{% block title %}Console{% endblock %} - GoobyDesk</title>
+</head>
+<body class="console">
+    <a class="skip-link" href="#console-main">Skip to content</a>
+    <header class="console-header">
+        <a class="console-brand" href="{{ url_for('itsm.dashboard') }}">
+            <svg aria-hidden="true" width="32" height="20" viewBox="0 0 54 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M11 32h31a9.5 9.5 0 0 0 0-19 8 8 0 0 0-13-8A13 13 0 0 0 8 13.5 9.7 9.7 0 0 0 11 32z"/></svg>
+            GoobyDesk
+        </a>
+        <div class="console-account">
+            <p>Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ nav.technician }}</a></p>
+            <a href="{{ url_for('logout') }}">Log out</a>
+        </div>
+    </header>
+    <div class="console-body">
+        <details class="console-menu" open>
+            <summary>Menu</summary>
+            <nav class="console-nav" aria-label="Console">
+                {{ nav_section("Queues", nav.tickets) }}
+                {{ nav_section("Changes", nav.changes) }}
+                {{ nav_section("Modules", nav.modules) }}
+            </nav>
+        </details>
+        <main id="console-main" class="console-main">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</body>
+</html>
