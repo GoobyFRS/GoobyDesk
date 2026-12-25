@@ -3,8 +3,6 @@
 Provides the HR dashboard and its supporting employee-data helpers.
 """
 import logging
-import secrets
-import re
 import uuid
 import csv
 import io
@@ -24,31 +22,22 @@ from flask import (
     url_for,
 )
 
+from local_handlers import accounts
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
     ROLE_HR_TECH,
     ROLE_ITSM_TECH,
     ROLE_MANAGER,
     get_current_roles,
-    resolve_employee_roles,
     role_required,
     user_has_role,
 )
 from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.local_webhook_handler import send_employee_notifications
 from local_handlers.request_transaction import request_transaction
-from local_handlers.utils import hash_password, pseudonymize_actor, resolve_preferred_name
+from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.validation import is_valid_email, require_fields
-from storage.employee_store import EmployeeStore
 from storage.hr_store import HrStore
-
-AUTH_USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
-HR_ROLE_MAP = {
-    "itsm_technician": {"roles": ["itsm_technician"], "role": "itsm_technician"},
-    "hr_technician": {"roles": ["hr_technician"], "role": "hr_technician"},
-    "manager": {"roles": ["manager"], "role": "manager"},
-    "admin": {"roles": ["admin"], "role": "admin"},
-}
 
 # Access roles from least to most privileged, with their form labels.
 ACCESS_ROLE_LABELS = {
@@ -74,11 +63,6 @@ def _get_hr_store():
     """Return an HrStore instance from loaded config."""
     cfg = get_loaded_config()
     return HrStore(cfg["core"]["hr_file"])
-
-def _get_employee_store():
-    """Return an EmployeeStore instance from loaded config."""
-    cfg = get_loaded_config()
-    return EmployeeStore(cfg["core"]["employee_auth_file"])
 
 def _build_timestamp() -> str:
     """Return current UTC timestamp in ISO-like format."""
@@ -130,23 +114,6 @@ def _build_employment_details(form: dict, created_date: str) -> dict:
         "pto_used_hours": 0,
     }
 
-def _normalize_username(username: str) -> str:
-    """Trim a login username before validation."""
-    return username.strip()
-
-def _validate_auth_username(username: str) -> None:
-    """Reject login usernames that do not match the allowed format."""
-    if not AUTH_USERNAME_RE.fullmatch(username):
-        raise ValueError("Login username must be 3-32 characters using letters, digits, '_' or '-'.")
-
-def _map_hr_role_to_auth_payload(role: str) -> tuple[list[str], str]:
-    """Map one HR role to auth-store roles and role."""
-    normalized_role = (role or "").strip().lower()
-    mapped = HR_ROLE_MAP.get(normalized_role)
-    if mapped is None:
-        raise ValueError("Invalid access role selected.")
-    return mapped["roles"], mapped["role"]
-
 def _get_assignable_roles() -> set[str]:
     """Return the access roles the current user may assign."""
     return {
@@ -171,7 +138,8 @@ def _require_assignable_role(requested_role: str, current_roles: list[str]) -> N
         RoleAssignmentError: The requested or a current role is above the
             current user's permitted level.
     """
-    _map_hr_role_to_auth_payload(requested_role)
+    if requested_role not in ACCESS_ROLE_LABELS:
+        raise ValueError("Invalid access role selected.")
     if not {requested_role, *current_roles} <= _get_assignable_roles():
         logger.warning(
             "HR MODULE - Access role assignment denied actor=%s requested_role=%s",
@@ -180,14 +148,15 @@ def _require_assignable_role(requested_role: str, current_roles: list[str]) -> N
 
 def _get_access_roles(employee: dict, auth_record: dict | None) -> list[str]:
     """Return an employee's roles; the auth record decides when it has any."""
-    auth_roles = resolve_employee_roles(auth_record) if auth_record else []
+    auth_roles = accounts.resolve_employee_roles(auth_record or {})
     if auth_roles:
         return auth_roles
     access_block = employee.get("access") or {}
     if not isinstance(access_block, dict):
         return [UNREADABLE_ROLE]
-    hr_role = str(access_block.get("role") or "").strip().lower()
-    return [hr_role] if hr_role else []
+    if not isinstance(access_block.get("role") or "", str):
+        return [UNREADABLE_ROLE]
+    return accounts.resolve_employee_roles({}, employee)
 
 def _can_manage_account(employee: dict, auth_record: dict | None) -> bool:
     """Return whether an employee is at or below the current user's level.
@@ -218,7 +187,9 @@ def _get_highest_role(access_roles: list[str]) -> str:
     return known_roles[-1] if known_roles else ""
 
 def _apply_role_change(employee: dict, auth_record: dict | None, form: dict) -> bool:
-    """Apply the form's access role to the HR and auth records in-place.
+    """Check the form's access role and apply it to the HR record in-place.
+
+    The caller saves the HR record and updates the login.
 
     Args:
         employee: HR record being edited.
@@ -239,9 +210,6 @@ def _apply_role_change(employee: dict, auth_record: dict | None, form: dict) -> 
 
     _require_assignable_role(requested_role, current_roles)
     employee.setdefault("access", {})["role"] = requested_role
-    if auth_record is not None:
-        auth_record["roles"], auth_record["role"] = _map_hr_role_to_auth_payload(requested_role)
-        auth_record["updated"] = _build_timestamp()
     return True
 
 def _render_employee_form(employee: dict | None = None, error: str | None = None):
@@ -250,7 +218,7 @@ def _render_employee_form(employee: dict | None = None, error: str | None = None
     current_roles = []
     can_manage = True
     if employee is not None:
-        auth_record = _find_auth_employee_by_uuid(_get_employee_store().load_all(), employee.get("uuid"))
+        auth_record = accounts.get_account(employee.get("uuid"))
         current_roles = _get_access_roles(employee, auth_record)
         can_manage = _can_manage_account(employee, auth_record)
     return render_template(
@@ -267,7 +235,7 @@ def _render_employee_form(employee: dict | None = None, error: str | None = None
 
 def _render_employee_profile(employee: dict, reset_password: str | None = None):
     """Render an employee's profile with the actions this user may take."""
-    auth_record = _find_auth_employee_by_uuid(_get_employee_store().load_all(), employee.get("uuid"))
+    auth_record = accounts.get_account(employee.get("uuid"))
     may_reset = user_has_role(ROLE_ADMIN) or user_has_role(ROLE_MANAGER)
     return render_template(
         "hr/profile.html",
@@ -278,45 +246,6 @@ def _render_employee_profile(employee: dict, reset_password: str | None = None):
             may_reset and auth_record is not None and _can_manage_account(employee, auth_record)),
         loggedInTech=resolve_preferred_name(session.get("technician")),
     )
-
-def _find_auth_employee_by_uuid(employees: list[dict], employee_uuid: str) -> dict | None:
-    """Return the auth record that already points at this employee UUID."""
-    for employee in employees:
-        if employee.get("uuid") == employee_uuid:
-            return employee
-    return None
-
-def _find_auth_employee_by_username(employees: list[dict], username: str) -> dict | None:
-    """Return the auth record that already uses this username."""
-    lowered_username = username.lower()
-    for employee in employees:
-        if str(employee.get("tech_username", "")).lower() == lowered_username:
-            return employee
-    return None
-
-def _derive_auth_username(employee_id: str, override_username: str | None, auth_employees: list[dict]) -> str:
-    """Pick a unique login username for a new employee."""
-    candidate_username = _normalize_username(override_username or employee_id)
-    _validate_auth_username(candidate_username)
-    if _find_auth_employee_by_username(auth_employees, candidate_username) is not None:
-        raise ValueError("Login username already exists.")
-    return candidate_username
-
-def _build_employee_auth_record(employee_record: dict, auth_username: str, temporary_password: str) -> dict:
-    """Build the auth-store record for a newly created employee."""
-    auth_roles, auth_role = _map_hr_role_to_auth_payload(employee_record.get("access", {}).get("role", ""))
-    now = _build_timestamp()
-    return {
-        "uuid": employee_record["uuid"],
-        "tech_username": auth_username,
-        "password_hash": hash_password(temporary_password),
-        "roles": auth_roles,
-        "role": auth_role,
-        "account_locked": False,
-        "must_change_password": False,
-        "created": now,
-        "updated": now,
-    }
 
 def _build_employee_access(form: dict, auth_username: str | None, create_login_access: bool) -> dict:
     """Build the access block stored in the HR record."""
@@ -553,26 +482,6 @@ def _update_employee_record(employee: dict, form: dict) -> None:
     audit["last_modified"] = now
     audit["last_modified_by"] = resolve_preferred_name(session.get("technician"))
 
-def _provision_employee_login_access(
-    employee_record: dict,
-    auth_employees: list[dict],
-    override_username: str | None,
-) -> tuple[dict, str]:
-    """Create the auth-store record and one-time password for an employee."""
-    if _find_auth_employee_by_uuid(auth_employees, employee_record["uuid"]) is not None:
-        raise ValueError("Auth record already exists for this employee.")
-    auth_username = _derive_auth_username(employee_record["employee_id"], override_username, auth_employees)
-    temporary_password = secrets.token_urlsafe(9)
-    auth_record = _build_employee_auth_record(employee_record, auth_username, temporary_password)
-
-    access_block = employee_record.setdefault("access", {})
-    access_block["auth_username"] = auth_username
-    access_block["login_enabled"] = True
-    access_block["provisioning_status"] = "pending"
-    access_block["account_locked"] = False
-
-    return auth_record, temporary_password
-
 hr_module_bp = Blueprint("hr_module", __name__, url_prefix="/hr")
 logger = logging.getLogger(__name__)
 
@@ -691,7 +600,7 @@ def employee_profile(uuid: str):
 @role_required(ROLE_HR_TECH)
 def edit_employee(uuid: str):
     """Render and process edits for an existing employee record."""
-    with request_transaction(_get_hr_store(), _get_employee_store()):
+    with request_transaction(_get_hr_store(), accounts.get_account_store()):
         return _edit_employee(uuid)
 
 
@@ -712,9 +621,7 @@ def _edit_employee(uuid: str):
     if not ok or not is_valid_email(form.get("email")):
         return _render_employee_form(employee, "First Name, Last Name, and a valid Email are required."), 400
 
-    auth_store = _get_employee_store()
-    auth_employees = auth_store.load_all()
-    auth_record = _find_auth_employee_by_uuid(auth_employees, employee["uuid"])
+    auth_record = accounts.get_account(employee["uuid"])
     if _is_status_change(employee, form) and not _can_manage_account(employee, auth_record):
         logger.warning(
             "HR MODULE - Account action denied action=status_change actor=%s uuid=%s",
@@ -730,7 +637,7 @@ def _edit_employee(uuid: str):
 
     _update_employee_record(employee, form)
     if role_changed and auth_record is not None:
-        auth_store.save_all(auth_employees)
+        accounts.set_role(uuid, _get_requested_role(form))
     store.save_all(employees)
     if role_changed:
         logger.warning(
@@ -744,7 +651,7 @@ def _edit_employee(uuid: str):
 @role_required(ROLE_HR_TECH)
 def delete_employee(uuid: str):
     """Delete an employee record and remove any matching auth record."""
-    with request_transaction(_get_hr_store(), _get_employee_store()):
+    with request_transaction(_get_hr_store(), accounts.get_account_store()):
         return _delete_employee(uuid)
 
 
@@ -753,21 +660,17 @@ def _delete_employee(uuid: str):
     """Delete an employee record and remove any matching auth record."""
     actor = resolve_preferred_name(session.get("technician"))
     store = _get_hr_store()
-    auth_store = _get_employee_store()
     employees = store.load_all()
     employee = _find_employee_by_uuid(employees, uuid)
     if employee is None:
         logger.warning("HR MODULE - Employee delete lookup failed actor=%s uuid=%s", pseudonymize_actor(actor), uuid)
         return render_template("errors/404.html"), 404
 
-    auth_records = auth_store.load_all()
-    if not _can_manage_account(employee, _find_auth_employee_by_uuid(auth_records, uuid)):
+    if not _can_manage_account(employee, accounts.get_account(uuid)):
         return _deny_account_action("delete", uuid)
 
     # Remove the login first: if a save fails, no login outlives its HR record.
-    filtered_auth_records = [record for record in auth_records if record.get("uuid") != uuid]
-    if len(filtered_auth_records) != len(auth_records):
-        auth_store.save_all(filtered_auth_records)
+    accounts.delete_account(uuid)
     store.save_all([record for record in employees if record.get("uuid") != uuid])
 
     logger.info("HR MODULE - Employee deleted actor=%s employee_id=%s uuid=%s", pseudonymize_actor(actor), employee.get("employee_id"), uuid)
@@ -780,34 +683,23 @@ def reset_employee_password(uuid: str):
 
     Admins may reset any account; managers only those at or below their level.
     """
-    with request_transaction(_get_hr_store(), _get_employee_store()):
+    with request_transaction(_get_hr_store(), accounts.get_account_store()):
         return _reset_employee_password(uuid)
 
 
 @role_required(ROLE_MANAGER, ROLE_ADMIN)
 def _reset_employee_password(uuid: str):
     """Reset an employee's password and render the new one once."""
-    store = _get_employee_store()
-    employees = store.load_all()
-    auth_record = _find_auth_employee_by_uuid(employees, uuid)
+    auth_record = accounts.get_account(uuid)
     employee = _find_employee_by_uuid(load_hr_employees(), uuid)
     if auth_record is None or employee is None:
         return render_template("errors/404.html"), 404
     if not _can_manage_account(employee, auth_record):
         return _deny_account_action("password_reset", uuid)
 
-    # Generate a short-lived one-time password to show to the admin
-    new_password = secrets.token_urlsafe(9)  # ~12 chars, URL-safe
-    # Hash the password for storage
-    hashed = hash_password(new_password)
-
-    # Update the login record
-    auth_record["password_hash"] = hashed
-    if "tech_authcode" in auth_record:
-        del auth_record["tech_authcode"]
-    auth_record["password_reset_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    store.save_all(employees)
+    new_password = accounts.reset_password(uuid)
+    if new_password is None:
+        return render_template("errors/404.html"), 404
     actor = pseudonymize_actor(resolve_preferred_name(session.get("technician")))
     logger.warning(
         "HR MODULE - Password reset performed; actor=%s target_employee_id=%s",
@@ -863,7 +755,7 @@ def _add_employee_note(uuid: str):
 @role_required(ROLE_HR_TECH)
 def new_employee():
     """Render the creation form or create an employee."""
-    with request_transaction(_get_hr_store(), _get_employee_store()):
+    with request_transaction(_get_hr_store(), accounts.get_account_store()):
         return _new_employee()
 
 
@@ -905,10 +797,7 @@ def _new_employee():
     auth_username_override = _clean_form_value(form, "auth_username")
 
     hr_store = _get_hr_store()
-    auth_store = _get_employee_store()
-
     employees = hr_store.load_all()
-    auth_employees = auth_store.load_all()
     new_record, employee_id = _build_employee_record(form, employees)
     # If an initial worknote was provided on creation, append it to the record.
     initial_note = _clean_form_value(form, "hr_worknotes")
@@ -919,30 +808,23 @@ def _new_employee():
             "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "note": initial_note,
         })
-    temporary_password = None
-    auth_record = None
-
     if create_login_access:
         try:
-            auth_record, temporary_password = _provision_employee_login_access(
-                new_record,
-                auth_employees,
-                auth_username_override,)
+            auth_username = accounts.check_new_username(auth_username_override or employee_id)
         except ValueError as exc:
             return _render_employee_form(error=str(exc)), 400
-    else:
-        new_record["access"]["login_enabled"] = False
-        new_record["access"]["provisioning_status"] = "disabled"
+        new_record["access"] = _build_employee_access(form, auth_username, True)
 
     # Persist
     employees.append(new_record)
     _append_initial_compensation_history(new_record, form, new_record["created"])
     hr_store.save_all(employees)
 
-    if auth_record is not None:
+    temporary_password = None
+    if create_login_access:
         try:
-            auth_employees.append(auth_record)
-            auth_store.save_all(auth_employees)
+            temporary_password = accounts.create_account(
+                new_record["uuid"], auth_username, form["role"])
             new_record["access"]["provisioning_status"] = "complete"
             hr_store.save_all(employees)
         except Exception:

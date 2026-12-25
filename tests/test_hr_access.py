@@ -187,7 +187,7 @@ class HrAccessTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Field Engineer", page)
         self.assertIn("EMP-2026-0001", page)
-        with patch("blueprints.hr_module.secrets.token_urlsafe", return_value="temporary-pw"):
+        with patch("local_handlers.accounts.secrets.token_urlsafe", return_value="temporary-pw"):
             self.client.post("/hr/employee/emp-1/reset-password")
         self.assertTrue(verify_password("temporary-pw", self.read(self.auth_path)[0]["password_hash"]))
         self.assertNotIn("password_hash", self.read(self.hr_path)[0])

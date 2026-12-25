@@ -23,16 +23,11 @@ class LoginTests(unittest.TestCase):
         self.hr_path = os.path.join(self.temp_dir.name, "hr.json")
         self.write_json(self.hr_path, [])
 
-        store_patch = patch.object(
-            app_module, "employee_store", EmployeeStore(self.auth_path)
-        )
-        store_patch.start()
-        self.addCleanup(store_patch.stop)
-
         flask_app = app_module.app
         self.original_config = flask_app.config.get("LOADED_CONFIG")
         self.original_testing = flask_app.config.get("TESTING")
-        flask_app.config["LOADED_CONFIG"] = {"core": {"hr_file": self.hr_path}}
+        flask_app.config["LOADED_CONFIG"] = {"core": {
+            "employee_auth_file": self.auth_path, "hr_file": self.hr_path}}
         flask_app.config["TESTING"] = True
         self.addCleanup(self.restore_config)
         self.client = flask_app.test_client()

@@ -4,12 +4,8 @@ import logging, logging.config, os, uuid
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 
-from local_handlers.utils import (
-    hash_password,
-    pseudonymize_actor,
-    resolve_preferred_name,
-    verify_password,
-)
+from local_handlers.accounts import LoginRefusedError, authenticate, resolve_employee_roles
+from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.turnstile import (
     get_turnstile_site_key,
     turnstile_is_configured,
@@ -31,8 +27,6 @@ from blueprints.appid_module import appid_module_bp
 from blueprints.media_request_module import media_request_module_bp
 from blueprints.tech_profiles_module import tech_profiles_bp
 from blueprints.mcp_connector_mod import mcp_connector_mod_bp
-from local_handlers.account_status import is_login_blocked
-from storage.employee_store import EmployeeStore
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
 
@@ -51,7 +45,6 @@ CAPTCHA_ENABLED = turnstile_is_configured()
 # Configuration non-secret data loaded from YAML.
 core_yaml_config = local_config_loader.load_core_config()
 TICKETS_FILE = core_yaml_config["core"]["tickets_file"]
-EMPLOYEE_FILE = core_yaml_config["core"]["employee_auth_file"]
 LOG_LEVEL = core_yaml_config.get("logging", {}).get("level", "INFO")
 LOG_FILE = core_yaml_config.get("logging", {}).get("file")
 EMAIL_ACCOUNT = core_yaml_config["email"]["account"]
@@ -107,7 +100,6 @@ Critical - Serious application failures
 
 ticket_store = TicketStore(TICKETS_FILE)
 change_store = ChangesStore(core_yaml_config["core"]["changes_file"])
-employee_store = EmployeeStore(EMPLOYEE_FILE)
 
 # Flask App core setup and configuration.
 app = Flask(__name__)
@@ -180,50 +172,6 @@ if not CAPTCHA_ENABLED:
     logging.critical(
         "Turnstile is not fully configured; challenges are disabled or submissions will fail closed."
     )
-
-# Read/Loads the employee file into memory.
-def load_employees():
-    """Load employee records from storage.
-    Returns: list[dict]: Employee records.
-    """
-    return employee_store.load_all()
-    
-def _migrate_legacy_password(employee_uuid: str | None, username: str, password: str) -> None:
-    """Replace a verified legacy plaintext password with a bcrypt hash.
-    Args:
-        employee_uuid: UUID of the authenticated record, when it has one.
-        username: Stored username of the authenticated record.
-        password: The password that was just verified.
-    """
-    password_hash = hash_password(password)
-    with employee_store.transaction():
-        employees = employee_store.load_all()
-        for employee in employees:
-            if employee.get("uuid") != employee_uuid or employee.get("tech_username") != username:
-                continue
-            # Skip if an administrator reset the password in the meantime.
-            if employee.get("tech_authcode") == password:
-                employee["password_hash"] = password_hash
-                del employee["tech_authcode"]
-                employee_store.save_all(employees)
-            return
-
-def _assign_roles_to_session(employee: dict) -> None:
-    """Populate `session['roles']` from an employee record.
-    Prefers explicit `roles`; falls back to `user_role` or `role`.
-    Args: employee (dict): Employee record.
-    """
-    roles = employee.get("roles")
-    if isinstance(roles, list):
-        session["roles"] = roles
-        return
-
-    role = (employee.get("user_role") or employee.get("role") or "").strip().lower()
-    if role:
-        session["roles"] = [role]
-        return
-
-    session["roles"] = []
 
 # Generate a new change request number.
 def generate_change_request_number():
@@ -307,7 +255,7 @@ def _start_technician_session(user: dict) -> None:
     session.permanent = True
     session["technician"] = user["tech_username"]
     session["employee_uuid"] = user.get("uuid")
-    _assign_roles_to_session(user)
+    session["roles"] = resolve_employee_roles(user)
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -322,47 +270,15 @@ def login():
         return _render_login()
     username = request.form.get("tech_username_box", "").strip()
     password = request.form.get("tech_password_box", "")
-    employees = load_employees()
-    # Find user record first (case-insensitive lookup)
-    user = next((employee for employee in employees if str(employee.get("tech_username", "")).lower() == username.lower()), None)
-    if user is None:
-        logging.warning("Failed login attempt (user not found) actor=%s", pseudonymize_actor(username))
-        return _render_login("Invalid credentials.")
-
-    actor = pseudonymize_actor(user["tech_username"])
-    if user.get("account_locked") or user.get("login_enabled") is False:
-        logging.warning("Failed login attempt (account disabled) actor=%s", actor)
-        return _render_login("Invalid credentials.")
-
-    # LEGACY PASSWORD AUTO-MIGRATION
-    if "tech_authcode" in user:
-        if password != user["tech_authcode"]:
-            logging.warning("Failed legacy login attempt actor=%s (password mismatch)", actor)
-            return _render_login("Invalid credentials.")
-        if _is_login_refused(user):
-            logging.warning("Failed login attempt (account status) actor=%s", actor)
-            return _render_login("Invalid credentials.")
-        _migrate_legacy_password(user.get("uuid"), user["tech_username"], password)
-        _start_technician_session(user)
-        logging.info("Login via legacy password auto-migrated actor=%s", actor)
-        return redirect(url_for("itsm.dashboard"))
-
-    # MODERN HASHED PASSWORD CHECK
-    stored_hash = user.get("password_hash")
-    if not (stored_hash and verify_password(password, stored_hash)):
-        logging.warning("Failed login attempt (bad password) actor=%s", actor)
-        return _render_login("Invalid credentials.")
-    if _is_login_refused(user):
-        logging.warning("Failed login attempt (account status) actor=%s", actor)
+    try:
+        user = authenticate(username, password)
+    except LoginRefusedError as exc:
+        logging.warning(
+            "Failed login attempt (%s) actor=%s", exc.reason, pseudonymize_actor(exc.username))
         return _render_login("Invalid credentials.")
     _start_technician_session(user)
-    logging.info("Login success actor=%s", actor)
+    logging.info("Login success actor=%s", pseudonymize_actor(user["tech_username"]))
     return redirect(url_for("itsm.dashboard"))
-
-def _is_login_refused(user: dict) -> bool:
-    """Return True when account lock, disable, or HR termination blocks login."""
-    hr_file = (app.config.get("LOADED_CONFIG") or {}).get("core", {}).get("hr_file")
-    return is_login_blocked(user, hr_file)
 
 # ABOVE THIS LINE SHOULD ONLY BE TECHNICIAN/TICKETING PAGES ONLY!
 

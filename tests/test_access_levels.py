@@ -47,7 +47,6 @@ class AccessLevelTestCase(unittest.TestCase):
         }}
         for active_patch in (
             patch.dict(app_module.app.config, {"TESTING": True, "LOADED_CONFIG": config}),
-            patch.object(app_module, "employee_store", EmployeeStore(str(self.auth_path))),
             patch.object(app_module, "verify_turnstile_token", return_value=True),
         ):
             active_patch.start()
@@ -310,7 +309,7 @@ class HrFileTests(AccessLevelTestCase):
                 self.log_in("tech")
                 session_client = self.client
                 self.hr_path.write_bytes(content.encode("utf-8", errors="surrogatepass"))
-                with self.assertLogs("local_handlers.account_status", "CRITICAL") as logs:
+                with self.assertLogs("local_handlers.accounts", "CRITICAL") as logs:
                     self.assertIn(b"Invalid credentials.", self.log_in("tech").data)
                     self.assertEqual(self.client.get(API_PATH, headers=headers).status_code, 401)
                     self.client = session_client

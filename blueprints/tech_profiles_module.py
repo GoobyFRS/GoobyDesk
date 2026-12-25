@@ -22,7 +22,12 @@ from flask import (
     url_for,
 )
 
-from local_handlers.account_status import is_login_blocked
+from local_handlers.accounts import (
+    PasswordChangeError,
+    change_password as change_account_password,
+    get_account,
+    resolve_employee_roles,
+)
 from local_handlers.api_key_auth import (
     format_utc,
     generate_api_key,
@@ -30,20 +35,15 @@ from local_handlers.api_key_auth import (
 )
 from local_handlers.auth_decorators import (
     ROLE_ADMIN,
-    resolve_employee_roles,
+    load_session_account,
     role_required,
 )
-from local_handlers.utils import (
-    hash_password,
-    resolve_preferred_name,
-    verify_password,
-)
+from local_handlers.utils import resolve_preferred_name
 from storage.api_key_store import (
     DEFAULT_MAX_ACTIVE_KEYS,
     ApiKeyLimitError,
     ApiKeyStore,
 )
-from storage.employee_store import EmployeeStore
 
 
 API_KEY_NAME_PATTERN = re.compile(r"^[A-Za-z0-9 ._-]{3,64}$")
@@ -85,16 +85,6 @@ class ProfileAccess:
     def target_uuid(self) -> str:
         """Return the profile owner's employee UUID."""
         return self.target["uuid"]
-
-
-class PasswordChangeError(Exception):
-    """A password change was refused; carries a user-safe message."""
-
-    def __init__(self, message: str, reason: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.reason = reason
-        self.status_code = status_code
 
 
 @tech_profiles_bp.after_request
@@ -139,41 +129,6 @@ def _get_max_active_keys(core_config: dict) -> int:
     return DEFAULT_MAX_ACTIVE_KEYS
 
 
-def _get_employee_store() -> EmployeeStore:
-    core_config = _get_config().get("core", {})
-    file_path = core_config.get(
-        "employee_auth_file",
-        "./prod_data/employee_auth.json",
-    )
-    return EmployeeStore(file_path)
-
-
-def _get_hr_file() -> str | None:
-    return _get_config().get("core", {}).get("hr_file")
-
-
-def _find_session_employee() -> dict | None:
-    username = session.get("technician")
-    if not isinstance(username, str) or not username:
-        return None
-    lowered_username = username.lower()
-    for employee in _get_employee_store().load_all():
-        employee_username = employee.get("tech_username")
-        if (
-            isinstance(employee_username, str)
-            and employee_username.lower() == lowered_username
-        ):
-            return employee
-    return None
-
-
-def _find_employee_by_uuid(employee_uuid: str) -> dict | None:
-    for employee in _get_employee_store().load_all():
-        if employee.get("uuid") == employee_uuid:
-            return employee
-    return None
-
-
 def _get_csrf_token() -> str:
     """Create or return the profile CSRF token."""
     csrf_token = session.get(CSRF_SESSION_KEY)
@@ -209,8 +164,8 @@ def _utc_now() -> datetime:
 def _load_viewer() -> dict:
     """Return the live, unblocked session employee or abort with 403."""
     _reject_api_authorization()
-    viewer = _find_session_employee()
-    if viewer is None or is_login_blocked(viewer, _get_hr_file()):
+    viewer = load_session_account()
+    if viewer is None:
         abort(403)
     viewer_uuid = viewer.get("uuid")
     if not isinstance(viewer_uuid, str) or not viewer_uuid:
@@ -234,7 +189,7 @@ def _authorize(profile_uuid: str, owner_only: bool = False) -> ProfileAccess:
         return ProfileAccess(viewer, viewer, is_owner=True, is_admin=is_admin)
     if not is_admin:
         abort(404)
-    target = _find_employee_by_uuid(profile_uuid)
+    target = get_account(profile_uuid)
     if target is None:
         abort(404)
     if owner_only:
@@ -316,51 +271,6 @@ def _validate_new_password(
         raise PasswordChangeError("New password and confirmation do not match.", "mismatch")
 
 
-def _store_new_password(
-    access: ProfileAccess,
-    current_password: str,
-    new_password: str,
-    new_hash: str,
-) -> None:
-    """Verify the current password and save the new hash under the store lock.
-
-    Raises:
-        PasswordChangeError: The change was refused; nothing was saved.
-    """
-    employee_store = _get_employee_store()
-    username = access.target.get("tech_username")
-    with employee_store.transaction():
-        employees = employee_store.load_all()
-        record = next(
-            (
-                employee
-                for employee in employees
-                if employee.get("uuid") == access.target_uuid
-                and employee.get("tech_username") == username
-            ),
-            None,
-        )
-        if record is None or is_login_blocked(record, _get_hr_file()):
-            raise PasswordChangeError("Account unavailable.", "account", 403)
-        stored_hash = record.get("password_hash")
-        if (
-            not isinstance(stored_hash, str)
-            or not stored_hash
-            or not verify_password(current_password, stored_hash)
-        ):
-            raise PasswordChangeError("Current password is incorrect.", "current")
-        if new_password == current_password:
-            raise PasswordChangeError(
-                "New password must differ from the current password.",
-                "same",
-            )
-        record["password_hash"] = new_hash
-        record.pop("tech_authcode", None)
-        record["must_change_password"] = False
-        record["password_changed_at"] = format_utc(_utc_now())
-        employee_store.save_all(employees)
-
-
 def _log_password_event(access: ProfileAccess, level: int, result: str) -> None:
     PROFILE_LOGGER.log(
         level,
@@ -384,11 +294,11 @@ def change_password(uuid: str):
         _validate_new_password(new_password, confirm_password)
         if not current_password:
             raise PasswordChangeError("Current password is incorrect.", "current")
-        _store_new_password(
-            access,
+        change_account_password(
+            access.target_uuid,
+            access.target.get("tech_username"),
             current_password,
             new_password,
-            hash_password(new_password),
         )
     except PasswordChangeError as exc:
         _log_password_event(access, logging.WARNING, f"refused:{exc.reason}")

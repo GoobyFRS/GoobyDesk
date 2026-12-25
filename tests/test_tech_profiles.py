@@ -18,7 +18,6 @@ import app as app_module
 from local_handlers.api_key_auth import generate_api_key
 from local_handlers.utils import verify_password
 from storage.api_key_store import ApiKeyStore
-from storage.employee_store import EmployeeStore
 
 OLD_PASSWORD = "old-password-123"
 NEW_PASSWORD = "brand-new-pass-1"
@@ -94,10 +93,7 @@ class ProfileTestCase(unittest.TestCase):
             "api_keys_file": self.api_key_file,
             "tickets_file": self.ticket_file,
         }}
-        store_patch = patch.object(app_module, "employee_store", EmployeeStore(self.employee_file))
-        store_patch.start()
-        self.addCleanup(store_patch.stop)
-        hash_patch = patch("blueprints.tech_profiles_module.hash_password", side_effect=cheap_hash)
+        hash_patch = patch("local_handlers.accounts.hash_password", side_effect=cheap_hash)
         hash_patch.start()
         self.addCleanup(hash_patch.stop)
         self.client = flask_app.test_client()
