@@ -100,7 +100,8 @@ Comment out unused code. Do not delete it.
 │   ├── app_secret_maker.py      #
 │   ├── basic_version_upgrade.sh      #
 │   ├── first_time_setup.sh      # Debian Installer
-│   └── migrate_changes.py      #
+│   ├── migrate_changes.py      #
+│   └── migrate_login_state.py      # Copies login state from the HR file to the login file.
 ├── local_handlers/      #
 │   ├── __init__.py      #
 │   ├── accounts.py      # Login lookups, status and role rules, and every login change.

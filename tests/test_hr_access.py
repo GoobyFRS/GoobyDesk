@@ -74,7 +74,7 @@ class HrAccessTests(unittest.TestCase):
                         )
                         if role in permitted_roles:
                             self.assertEqual(response.status_code, 200)
-                            self.assertEqual(self.read(self.hr_path)[-1]["access"]["role"], role)
+                            self.assertEqual(self.read(self.hr_path)[-1]["access"], {"assignment_queue": "support"})
                             if login_access:
                                 self.assertEqual(self.read(self.auth_path)[-1]["roles"], [role])
                         else:
@@ -127,10 +127,23 @@ class HrAccessTests(unittest.TestCase):
     def test_editing_role_updates_login(self) -> None:
         self.sign_in("hr_technician")
         self.assertEqual(self.edit(role="hr_technician").status_code, 302)
-        self.assertEqual(self.read(self.hr_path)[0]["access"]["role"], "hr_technician")
+        # The HR file's old copy is no longer updated, and pages do not show it.
+        self.assertEqual(self.read(self.hr_path)[0]["access"], {"role": "itsm_technician"})
+        self.sign_in("admin")
+        page = self.client.get("/hr/employee/emp-1").get_data(as_text=True)
+        self.assertIn("hr_technician", page)
+        self.assertNotIn("itsm_technician", page)
         login = self.read(self.auth_path)[0]
         self.assertEqual((login["roles"], login["role"]), (["hr_technician"], "hr_technician"))
         self.assertEqual(login["password_hash"], "old")
+
+    def test_role_needs_a_login(self) -> None:
+        self.write_employee("itsm_technician", has_login=False)
+        self.sign_in("admin")
+        page = self.client.get("/hr/employee/emp-1/edit").get_data(as_text=True)
+        self.assertRegex(page, r'<select id="role" name="role" disabled')
+        self.assertEqual(self.edit(title="Lead").status_code, 302)
+        self.assertEqual(self.edit(role="manager").status_code, 400)
 
     def test_editing_cannot_promote_or_demote_above_limit(self) -> None:
         for current_role, requested_role in (("itsm_technician", "admin"), ("admin", "itsm_technician")):

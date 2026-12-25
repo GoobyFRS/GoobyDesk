@@ -41,7 +41,8 @@
 
         {% set address = employee.get('address', {}) if employee else {} %}
         {% set employment = employee.get('employment', {}) if employee else {} %}
-        {% set access = employee.get('access', {}) if employee else {} %}
+        {% set access = employee.get('access') if employee and employee.get('access') is mapping else {} %}
+        {% set has_no_login = employee and not login_username %}
         {% set emergency_contact = employee.get('emergency_contact', {}) if employee else {} %}
         {% set minecraft = employee.get('minecraft', {}) if employee else {} %}
         {% set discord = employee.get('discord', {}) if employee else {} %}
@@ -321,7 +322,7 @@
                         <div class="form-row">
                             <div>
                                 <label for="role">Access Role</label>
-                                <select id="role" name="role" {% if role_locked %}disabled aria-describedby="role_help"{% endif %}>
+                                <select id="role" name="role" {% if role_locked or has_no_login %}disabled aria-describedby="role_help"{% endif %}>
                                     {% if employee and not current_role %}
                                     <option value="" selected>Not set</option>
                                     {% endif %}
@@ -333,6 +334,8 @@
                                 </select>
                                 {% if role_locked %}
                                 <p id="role_help" class="text-muted text-muted--flush">You do not have permission to change this role.</p>
+                                {% elif has_no_login %}
+                                <p id="role_help" class="text-muted text-muted--flush">Create a login from the employee's profile to set a role.</p>
                                 {% endif %}
                             </div>
                             <div>
@@ -341,22 +344,22 @@
                             </div>
                         </div>
 
+                        {% if not employee %}
                         <div class="form-row">
                             <div>
                                 <label for="auth_username">Login Username</label>
-                                <input type="text" id="auth_username" name="auth_username" value="{{ access.get('auth_username', '') if employee else '' }}" placeholder="Defaults to Employee ID">
+                                <input type="text" id="auth_username" name="auth_username" placeholder="Defaults to Employee ID">
                             </div>
                             <div>
-                                {% if not employee %}
-                                    <label class="checkbox-label">
-                                        <input type="checkbox" id="create_login_access" name="create_login_access" checked>
-                                        Create login access
-                                    </label>
-                                {% else %}
-                                    <p class="text-muted text-muted--flush">Login access is managed in the auth store after creation.</p>
-                                {% endif %}
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="create_login_access" name="create_login_access" checked>
+                                    Create login access
+                                </label>
                             </div>
                         </div>
+                        {% elif login_username %}
+                        <p class="text-muted text-muted--flush">Login username: {{ login_username }}</p>
+                        {% endif %}
                     </div>
                 </div>
 
