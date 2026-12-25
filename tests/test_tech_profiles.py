@@ -200,12 +200,12 @@ class FooterTests(ProfileTestCase):
             with self.subTest(template=str(template.relative_to(TEMPLATE_DIRECTORY))):
                 self.assertRegex(
                     text,
-                    r"Logged In as:\s*<a href=\"\{\{ url_for\('tech_profiles\.my_profile'\) \}\}\">\s*\{\{ loggedInTech \}\}\s*</a>",
+                    r"Logged In as:\s*<a href=\"\{\{ url_for\('tech_profiles\.my_profile'\) \}\}\">\s*\{\{ (?:loggedInTech|nav\.technician) \}\}\s*</a>",
                 )
                 self.assertNotIn("api_keys_module", text)
                 self.assertNotIn("API Keys", footer)
                 self.assertNotIn("account/api-keys", text)
-        self.assertGreaterEqual(checked, 13)
+        self.assertGreaterEqual(checked, 12)
 
     def test_rendered_footer_links_to_profile(self) -> None:
         self.sign_in("alice")

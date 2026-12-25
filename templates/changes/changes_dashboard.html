@@ -1,115 +1,102 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="GoobyDesk Change Dashboard">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#284389">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta http-equiv="refresh" content="600">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>Change Dashboard - GoobyDesk</title>
-</head>
-<body>
-    <main class="container container--wide">
-        <div class="page-header">
-            <div class="logo">
-                <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
-            </div>
-            <div>
-                <h2>Change Dashboard</h2>
-                <p class="text-muted">Welcome back, {{ loggedInTech }}</p>
-            </div>
-            <div class="page-header-actions">
-                <a href="{{ url_for('changes_module.submit_new') }}" class="submit-btn">+ New Change</a>
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import filter_select, person, sort_header, status, tag %}
+{% set title = selected_view|capitalize ~ " changes" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="console-title">
+    <h1>{{ title }}</h1>
+    <input type="search" data-search aria-label="Search changes" placeholder="Search by title, person or number" autocomplete="off">
+    <a class="console-button console-button--primary" href="{{ url_for('changes_module.submit_new') }}">New change</a>
+</div>
+
+<div class="change-layout">
+    <section class="record-list" data-record-list aria-label="{{ title }}">
+        <div class="list-bar">
+            <strong><span data-visible-count>{{ rows|length }}</span> shown</strong>
+            <div class="list-bar-controls">
+                <form method="GET" class="list-form" aria-label="Change Visibility">
+                    <input type="hidden" name="view" value="{{ selected_view }}">
+                    <select name="status" aria-label="Filter by status" data-submit-on-change autocomplete="off">
+                        <option value="">Status</option>
+                        {% for option in status_options %}
+                        <option value="{{ option }}" {% if selected_status == option %}selected{% endif %}>{{ option|replace("_", " ")|capitalize }}</option>
+                        {% endfor %}
+                    </select>
+                    <noscript><button type="submit" class="console-button">Apply</button></noscript>
+                </form>
+                {{ filter_select("risk", "Risk", ["High", "Medium", "Low"]) }}
+                <a href="{{ url_for('changes_module.export_changes_csv', view=selected_view, status=selected_status) }}">Export CSV</a>
             </div>
         </div>
+        <p class="list-message" data-message role="status" hidden></p>
+        <div class="table-scroll">
+            <table class="record-table">
+                <thead>
+                    <tr>
+                        {{ sort_header("Change") }}
+                        {{ sort_header("Risk") }}
+                        {{ sort_header("Status") }}
+                        {{ sort_header("Planned window", "ascending") }}
+                        {{ sort_header("Implementor") }}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr data-row data-risk="{{ row.risk }}">
+                        <th scope="row" data-sort-value="{{ row.title }}">
+                            <a class="record-title" data-preview-link href="{{ url_for('changes_module.changes_home', view=selected_view, status=selected_status or none, selected=row.number) }}" {% if preview.number == row.number %}aria-current="true"{% endif %}>{{ row.title }}</a>
+                            <span class="record-meta">{{ row.number }} requested by {{ row.requestor }}</span>
+                        </th>
+                        <td data-sort-value="{{ row.risk_rank }}">
+                            {{ tag(row.risk, row.risk_tone) }}
+                            {% if row.is_emergency %}{{ tag("Emergency", "danger") }}{% endif %}
+                        </td>
+                        <td data-sort-value="{{ row.status_label }}">{{ status(row.status_label, row.status_tone) }}</td>
+                        <td data-sort-value="{{ row.window_sort }}">
+                            {% if row.window_start %}{{ row.window_start }}<span class="record-meta">to {{ row.window_end or "not set" }}</span>{% else %}<span class="text-muted">Not planned</span>{% endif %}
+                        </td>
+                        <td data-sort-value="{{ row.implementor }}">{{ person(row.implementor) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="list-empty" data-empty {% if rows %}hidden{% endif %}>{% if rows %}No changes match. Clear the search or filters to see more.{% else %}No changes match the selected view.{% endif %}</p>
+    </section>
 
-        <section class="card">
-            <div class="card-header"><h3 class="card-title">Change Visibility</h3></div>
-            <div class="card-body">
-                <form method="GET" class="filter-bar">
-                    <div>
-                        <label for="view">View</label>
-                        <select id="view" name="view">
-                            <option value="active" {% if selected_view == 'active' %}selected{% endif %}>Active</option>
-                            <option value="current" {% if selected_view == 'current' %}selected{% endif %}>Current</option>
-                            <option value="upcoming" {% if selected_view == 'upcoming' %}selected{% endif %}>Upcoming</option>
-                            <option value="all" {% if selected_view == 'all' %}selected{% endif %}>All</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="status">Status</label>
-                        <select id="status" name="status">
-                            <option value="">All statuses</option>
-                            {% for status in status_options %}
-                            <option value="{{ status }}" {% if selected_status == status %}selected{% endif %}>{{ status|replace('_', ' ')|title }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <button type="submit" class="submit-btn">Apply</button>
-                    <a class="form-link" href="{{ url_for('changes_module.export_changes_csv', view=selected_view, status=selected_status) }}">Export CSV</a>
+    {% if preview %}
+    <section class="change-preview" id="change-preview" aria-label="Selected change">
+        <div class="preview-section">
+            <h2>{{ preview.title }}</h2>
+            <span class="record-meta">{{ preview.number }}</span>
+            <div class="preview-actions">
+                {% if next_action %}
+                <form method="POST" action="{{ url_for('changes_module.perform_workflow_action', change_number=preview.number, action=next_action) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="console-button console-button--primary">{{ next_action|replace("-", " ")|capitalize }}</button>
                 </form>
-
-                <div class="table-responsive">
-                    <table class="table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Number</th>
-                                <th scope="col">Short Description</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Risk</th>
-                                <th scope="col">Emergency</th>
-                                <th scope="col">Planned Window</th>
-                                <th scope="col">Implementor</th>
-                                <th scope="col">Requestor</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for change in changes %}
-                            <tr>
-                                <td>
-                                    <a href="{{ url_for('changes_module.change_detail', change_number=change.get('change_number')) }}">
-                                        {{ change.get('change_number', '—') }}
-                                    </a>
-                                </td>
-                                <td>
-                                    <a href="{{ url_for('changes_module.change_detail', change_number=change.get('change_number')) }}">
-                                        {{ change.get('change_short_description', '—') }}
-                                    </a>
-                                </td>
-                                <td><span class="badge badge-secondary">{{ change.get('change_status', 'draft') }}</span></td>
-                                <td>{{ change.get('change_risk', 'medium') }}</td>
-                                <td>{{ 'Yes' if change.get('is_emergency') else 'No' }}</td>
-                                <td>
-                                    {{ change.get('planned_start_timestamp') or '—' }}
-                                    <br>
-                                    <span class="text-muted">to {{ change.get('planned_end_timestamp') or '—' }}</span>
-                                </td>
-                                <td>{{ change.get('implementor_id') or 'Unassigned' }}</td>
-                                <td>{{ change.get('requestor_id') or '—' }}</td>
-                            </tr>
-                            {% else %}
-                            <tr>
-                                <td colspan="8" class="text-muted">No changes match the selected view.</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
+                {% endif %}
+                <a class="console-button" href="{{ url_for('changes_module.change_detail', change_number=preview.number) }}">Open record</a>
             </div>
-        </section>
-
-        <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ loggedInTech }}</a> |
-            <br>
-            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> | <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> | <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> | <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> | <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> | <a href="{{ url_for('reports_module.reports_home') }}">Reports</a>
-        </p>
-    </main>
-</body>
-</html>
+        </div>
+        <dl class="preview-section preview-facts">
+            <div><dt>Status</dt><dd>{{ status(preview.status_label, preview.status_tone) }}</dd></div>
+            <div><dt>Risk</dt><dd>{{ preview.risk }}</dd></div>
+            <div><dt>Emergency</dt><dd>{{ "Yes" if preview.is_emergency else "No" }}</dd></div>
+            <div><dt>Starts</dt><dd>{{ preview.window_start or "Not planned" }}</dd></div>
+            <div><dt>Ends</dt><dd>{{ preview.window_end or "Not planned" }}</dd></div>
+            <div><dt>Implementor</dt><dd>{{ preview.implementor or "Unassigned" }}</dd></div>
+            <div><dt>Requestor</dt><dd>{{ preview.requestor }}</dd></div>
+        </dl>
+        <div class="preview-section">
+            <h3>Workflow</h3>
+            <ol class="stage-list">
+                {% for stage in stages %}
+                <li class="stage stage--{{ stage.state }}" {% if stage.state == "current" %}aria-current="step"{% endif %}>{{ stage.label }}</li>
+                {% endfor %}
+            </ol>
+        </div>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

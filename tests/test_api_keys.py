@@ -347,7 +347,7 @@ class ApiKeyTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["roles"], ["admin"])
 
-    def test_footer_name_links_to_profile_and_api_keys_link_is_gone(self) -> None:
+    def test_console_name_links_to_profile_and_api_keys_link_is_gone(self) -> None:
         self._set_session()
         for path in ("/itsm/", "/itsm/queue/support"):
             response = self.client.get(path)
@@ -357,7 +357,7 @@ class ApiKeyTests(unittest.TestCase):
             self.assertNotIn("API Keys", body)
             self.assertNotIn("/account/api-keys", body)
         queue_body = self.client.get("/itsm/queue/support").get_data(as_text=True)
-        queue_navigation = queue_body.split("<nav class=\"queue-links\">", 1)[1].split(
+        queue_navigation = queue_body.split("<nav class=\"console-nav\"", 1)[1].split(
             "</nav>",
             1,
         )[0]
