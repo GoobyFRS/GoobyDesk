@@ -219,6 +219,105 @@ class AccessLevelTests(AccessLevelTestCase):
         self.assertEqual((employment["title"], employment["status"]), ("Lead", "leave"))
 
 
+class CreateLoginTests(AccessLevelTestCase):
+    """Add a login to an employee who was hired without one."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_employee()
+
+    def add_employee(self, status: str = "active", **access) -> None:
+        """Store an employee without a login, as older versions saved them."""
+        access_block = {"role": "itsm_technician", "login_enabled": False, **access}
+        self.write_accounts()
+        self.write(self.hr_path, [*self.read(self.hr_path), {
+            **NAMES, "uuid": "new", "employee_id": "EMP-2026-0009",
+            "employment": {"status": status}, "access": access_block}])
+
+    def create_login(self, **fields: str):
+        return self.client.post("/hr/employee/new/create-login", data=fields)
+
+    def test_new_login_works(self) -> None:
+        self.log_in("hr")
+        self.assertIn("/create-login", self.client.get("/hr/employee/new").get_data(as_text=True))
+        with patch("local_handlers.accounts.secrets.token_urlsafe", return_value=PASSWORD):
+            response = self.create_login(role="hr_technician")
+        page = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(f"Temporary password: {PASSWORD}", page)
+        self.assertNotIn("/create-login", page)
+        self.assertEqual(self.find(self.auth_path, "new")["roles"], ["hr_technician"])
+        self.assertTrue(self.log_in("EMP-2026-0009").location.endswith("/itsm/"))
+        self.assertEqual(self.client.get("/hr/").status_code, 200)
+
+    def test_role_limits(self) -> None:
+        permitted = {
+            "tech": set(),
+            "hr": {"itsm_technician", "hr_technician"},
+            "manager": {"itsm_technician", "hr_technician", "manager"},
+            "admin": set(ACCOUNTS.values()),
+        }
+        for actor, permitted_roles in permitted.items():
+            for role in ACCOUNTS.values():
+                with self.subTest(actor=actor, role=role):
+                    self.add_employee()
+                    self.log_in(actor)
+                    before = self.stored_state()
+                    response = self.create_login(role=role)
+                    if role in permitted_roles:
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(self.find(self.auth_path, "new")["roles"], [role])
+                    else:
+                        self.assertEqual(response.status_code, 403)
+                        self.assertEqual(self.stored_state(), before)
+
+    def test_refusals_change_nothing(self) -> None:
+        cases = {
+            "locked": ({"account_locked": True}, {}, 400),
+            "terminated": ({"status": "terminated"}, {}, 400),
+            "above level": ({"role": "admin"}, {}, 403),
+            "taken username": ({}, {"auth_username": "TECH"}, 400),
+            "unknown role": ({}, {"role": "root"}, 400),
+        }
+        for name, (stored, submitted, expected_status) in cases.items():
+            with self.subTest(case=name):
+                self.add_employee(**stored)
+                self.log_in("hr")
+                before = self.stored_state()
+                self.assertEqual(self.create_login(**submitted).status_code, expected_status)
+                self.assertEqual(self.stored_state(), before)
+
+    def test_existing_login_is_kept(self) -> None:
+        self.log_in("admin")
+        before = self.stored_state()
+        self.assertEqual(self.client.post("/hr/employee/other-tech/create-login").status_code, 400)
+        self.assertEqual(self.stored_state(), before)
+
+    def test_failed_save_can_be_retried(self) -> None:
+        self.log_in("hr")
+        with patch.object(EmployeeStore, "save_all", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.create_login()
+        self.assertIsNone(self.find(self.auth_path, "new"))
+        self.assertEqual(self.create_login().status_code, 200)
+
+    def test_dashboard_counts_locks_in_either_file(self) -> None:
+        self.update_record(self.auth_path, "other-tech", account_locked=True)
+        self.update_record(self.hr_path, "other-hr", access={"account_locked": True})
+        self.log_in("hr")
+        with patch("blueprints.hr_module.render_template", return_value="page") as render:
+            self.client.get("/hr/")
+        self.assertEqual(render.call_args.kwargs["stats"]["locked_accounts"], 2)
+
+    def test_profile_accepts_an_empty_access_block(self) -> None:
+        self.log_in("admin")
+        for access in (None, [], "admin"):
+            with self.subTest(access=access):
+                self.update_record(self.hr_path, "other-tech", access=access)
+                for path in ("/hr/employee/other-tech", "/hr/employee/other-tech/edit", "/hr/"):
+                    self.assertEqual(self.client.get(path).status_code, 200, path)
+
+
 class LiveSessionTests(AccessLevelTestCase):
     """Sessions follow the stored account on every request."""
 

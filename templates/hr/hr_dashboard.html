@@ -99,7 +99,7 @@
                                     {% endif %}
                                 </td>
                                 <td>
-                                    {% if employee.get('access', {}).get('mfa_enabled') %}
+                                    {% if employee.get('access') is mapping and employee.get('access').get('mfa_enabled') %}
                                         <span class="badge badge-success">Enabled</span>
                                     {% else %}
                                         <span class="badge badge-danger">Disabled</span>

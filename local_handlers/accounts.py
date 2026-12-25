@@ -93,6 +93,11 @@ def get_account(employee_uuid: str | None) -> dict | None:
     return find_by_uuid(get_account_store().load_all(), employee_uuid)
 
 
+def list_accounts() -> list[dict]:
+    """Return every stored account."""
+    return [account for account in get_account_store().load_all() if isinstance(account, dict)]
+
+
 def get_account_by_username(username: str) -> dict | None:
     """Return the stored account with this username, ignoring case."""
     return find_by_username(get_account_store().load_all(), username)
@@ -129,14 +134,22 @@ def load_hr_employee(employee_uuid: str | None) -> dict | None:
     return find_by_uuid(hr_employees, employee_uuid)
 
 
+def get_access_block(hr_employee: dict) -> dict:
+    """Return the HR record's old login state, or an empty dict.
+
+    New records hold none, but stored locks are still honored.
+    """
+    access_block = hr_employee.get("access")
+    return access_block if isinstance(access_block, dict) else {}
+
+
 def is_account_locked(account: dict, hr_employee: dict | None) -> bool:
     """Return whether the login or HR record locks, disables, or ends access."""
     if _is_access_refused(account):
         return True
     if hr_employee is None:
         return False
-    access_block = hr_employee.get("access")
-    if isinstance(access_block, dict) and _is_access_refused(access_block):
+    if _is_access_refused(get_access_block(hr_employee)):
         return True
     return _is_employment_terminated(hr_employee)
 
@@ -152,6 +165,17 @@ def is_login_blocked(account: dict) -> bool:
     except HrDataUnavailableError:
         return True
     return is_account_locked(account, hr_employee)
+
+
+def describe_login(account: dict, hr_employee: dict) -> dict:
+    """Return the login details that HR pages show, without secrets."""
+    access_block = get_access_block(hr_employee)
+    return {
+        "username": account.get("tech_username"),
+        "roles": resolve_employee_roles(account, hr_employee),
+        "is_locked": bool(account.get("account_locked") or access_block.get("account_locked")),
+        "is_enabled": False not in (account.get("login_enabled"), access_block.get("login_enabled")),
+    }
 
 
 def _is_access_refused(record: dict) -> bool:
@@ -197,8 +221,7 @@ def resolve_employee_roles(account: dict, hr_employee: dict | None = None) -> li
     if isinstance(roles, list):
         return [role for role in roles if isinstance(role, str)]
 
-    access_block = (hr_employee or {}).get("access")
-    hr_role = access_block.get("role") if isinstance(access_block, dict) else None
+    hr_role = get_access_block(hr_employee or {}).get("role")
     for role in (account.get("user_role") or account.get("role"), hr_role):
         if isinstance(role, str) and role.strip():
             return [role.strip().lower()]

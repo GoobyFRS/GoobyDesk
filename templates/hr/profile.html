@@ -131,7 +131,7 @@
                     {% elif employee and employee.get('employment', {}).get('status') %}
                         <span class="badge badge-secondary">{{ employee.get('employment', {}).get('status') | capitalize }}</span>
                     {% endif %}
-                    {% if employee and employee.get('access', {}).get('account_locked') %}
+                    {% if login and login.is_locked %}
                         <span class="badge badge-danger">Locked</span>
                     {% endif %}
                 </div>
@@ -172,7 +172,7 @@
             {% set address = employee.get('address', {}) %}
             {% set contact_preferences = employee.get('contact_preferences', {}) %}
             {% set employment = employee.get('employment', {}) %}
-            {% set access = employee.get('access', {}) %}
+            {% set access = employee.get('access') if employee.get('access') is mapping else {} %}
             {% set emergency_contact = employee.get('emergency_contact', {}) %}
             {% set audit = employee.get('audit', {}) %}
             {% set minecraft = employee.get('minecraft', {}) %}
@@ -204,12 +204,12 @@
 
                 {% if 'admin' in roles %}
                     {{ render_section('Access Security', [
-                        {'label': 'Account Status', 'value': 'Locked' if access.get('account_locked') else 'Open'},
-                        {'label': 'Username', 'value': access.get('auth_username')},
-                        {'label': 'Role', 'value': access.get('role')},
+                        {'label': 'Account Status', 'value': ('Locked' if login.is_locked else 'Open') if login else 'No login'},
+                        {'label': 'Username', 'value': login.username if login else None},
+                        {'label': 'Role', 'value': login.roles | join(', ') if login else None},
                         {'label': 'Assignment Queue', 'value': access.get('assignment_queue')},
                         {'label': 'MFA Enabled', 'value': access.get('mfa_enabled')},
-                        {'label': 'Login Enabled', 'value': access.get('login_enabled')},
+                        {'label': 'Login Enabled', 'value': login.is_enabled if login else False},
                         {'label': 'Last Login', 'value': access.get('last_login')},
                     ]) }}
                 {% else %}
@@ -287,6 +287,25 @@
             </div>
 
             <div class="profile-extras">
+                {% if can_create_login %}
+                    <div class="card">
+                        <div class="card-header"><h3 class="card-title">Create Login</h3></div>
+                        <div class="card-body">
+                            <form method="post" action="{{ url_for('hr_module.create_employee_login', uuid=employee.get('uuid')) }}">
+                                <label for="login_username">Login Username</label>
+                                <input type="text" id="login_username" name="auth_username" minlength="3" maxlength="32" placeholder="Defaults to Employee ID">
+                                <label for="login_role">Access Role</label>
+                                <select id="login_role" name="role">
+                                    {% for role, label in role_labels.items() %}
+                                    <option value="{{ role }}">{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="submit-btn">Create Login</button>
+                            </form>
+                        </div>
+                    </div>
+                {% endif %}
+
                 {% if can_reset_password %}
                     <div class="card">
                         <div class="card-header"><h3 class="card-title">Access Actions</h3></div>
