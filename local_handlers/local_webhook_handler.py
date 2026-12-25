@@ -3,6 +3,10 @@
 __all__ = [
     "notify_ticket_event",
     "send_ticket_notifications",
+    "notify_employee_created",
+    "send_employee_notifications",
+    "notify_change_event",
+    "send_change_notifications",
     "send_webhook",
     "log_notification_results",
 ]
@@ -15,6 +19,27 @@ from urllib.parse import urlsplit
 import requests
 
 from local_handlers.local_config_loader import get_loaded_config
+
+# Change statuses that send an alert, with their alert titles.
+CHANGE_ALERT_TITLES = {
+    "submitted": "Change Submitted for Approval",
+    "approved": "Change Approved",
+}
+
+DISCORD_RED = 0xFF0000
+DISCORD_ORANGE = 0xFFA500
+DISCORD_YELLOW = 0xFFFF00
+DISCORD_GREEN = 0x00FF00
+DISCORD_BLUE = 0x58B9FF
+DISCORD_TICKET_COLORS = {
+    "open": DISCORD_RED,
+    "in-progress": DISCORD_YELLOW,
+    "closed": DISCORD_GREEN,
+}
+DISCORD_CHANGE_COLORS = {
+    "submitted": DISCORD_ORANGE,
+    "approved": DISCORD_BLUE,
+}
 
 NTFY_DEFAULT_SERVER = "https://ntfy.sh"
 NTFY_DEFAULT_PRIORITY = 3
@@ -119,12 +144,133 @@ def send_ticket_notifications(ticket_number: str, ticket_subject: str, ticket_st
         logging.exception("WEBHOOK HANDLER - Failed to send notifications for ticket %s", ticket_number)
 
 
-def log_notification_results(ticket_number: str, results: dict) -> None:
-    """Log accurate aggregate results for chat webhook delivery."""
+def notify_employee_created(employee_id: str, job_title: str, department: str) -> dict[str, bool]:
+    """Send a new employee alert to each enabled chat webhook service.
+
+    Args:
+        employee_id: Human-readable ID, such as EMP-2026-0001.
+        job_title: Job title, which may be empty.
+        department: Department name, which may be empty.
+
+    Returns:
+        Delivery success keyed by service name, for enabled services only.
+    """
+    return _send_alert(
+        f"New Employee: {employee_id}",
+        f"Title: {job_title or 'Not set'} - Department: {department or 'Not set'}",
+        DISCORD_RED,
+    )
+
+
+def _send_alert(title: str, message: str, discord_color: int) -> dict[str, bool]:
+    """Send a titled message to each enabled chat webhook service.
+
+    Args:
+        title: Alert title.
+        message: Alert text.
+        discord_color: Color of the bar beside the Discord message.
+
+    Returns:
+        Delivery success keyed by service name, for enabled services only.
+    """
+    discord_url, slack_url, teams_url = get_webhook_urls()
+
+    results = {}
+    if is_enabled("discord"):
+        payload = {
+            "username": "GoobyDesk",
+            "embeds": [{"title": title, "description": message, "color": discord_color}],
+        }
+        results["discord"] = send_webhook(discord_url, payload, "Discord")
+    if is_enabled("slack"):
+        payload = {
+            "username": "GoobyDesk",
+            "attachments": [{"title": title, "text": message, "color": "#58B9FF"}],
+        }
+        results["slack"] = send_webhook(slack_url, payload, "Slack")
+    if is_enabled("teams365"):
+        payload = {
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": title,
+            "themeColor": "58B9FF",
+            "title": title,
+            "text": message,
+        }
+        results["teams365"] = send_webhook(teams_url, payload, "Teams365")
+    if is_enabled("ntfy"):
+        results["ntfy"] = _send_ntfy_message(title, message)
+    return results
+
+
+def send_employee_notifications(employee_id: str, job_title: str, department: str) -> None:
+    """Notify every enabled service about a new employee and log the results.
+
+    Never raises, so a notification problem cannot fail the caller's request.
+
+    Args:
+        employee_id: Human-readable ID, such as EMP-2026-0001.
+        job_title: Job title, which may be empty.
+        department: Department name, which may be empty.
+    """
+    try:
+        results = notify_employee_created(employee_id, job_title, department)
+        log_notification_results(employee_id, results, record_type="employee")
+    except Exception:
+        logging.exception("WEBHOOK HANDLER - Failed to send notifications for employee %s", employee_id)
+
+
+def notify_change_event(change: dict) -> dict[str, bool]:
+    """Send a change alert to each enabled chat webhook service.
+
+    Args:
+        change: Change record whose status is in CHANGE_ALERT_TITLES.
+
+    Returns:
+        Delivery success keyed by service name, for enabled services only.
+
+    Raises:
+        KeyError: The change has no number or its status has no alert.
+    """
+    title = f"{CHANGE_ALERT_TITLES[change['change_status']]}: {change['change_number']}"
+    message = (
+        f"{change.get('change_short_description') or 'No description'}"
+        f" - Risk: {change.get('change_risk') or 'Not set'}"
+    )
+    if change.get("is_emergency"):
+        message = f"EMERGENCY - {message}"
+    return _send_alert(title, message, DISCORD_CHANGE_COLORS[change["change_status"]])
+
+
+def send_change_notifications(change: dict) -> None:
+    """Notify every enabled service about a change and log the results.
+
+    Never raises, so a notification problem cannot fail the caller's request.
+
+    Args:
+        change: Change record whose status is in CHANGE_ALERT_TITLES.
+    """
+    change_number = change.get("change_number")
+    try:
+        results = notify_change_event(change)
+        log_notification_results(change_number, results, record_type="change")
+    except Exception:
+        logging.exception("WEBHOOK HANDLER - Failed to send notifications for change %s", change_number)
+
+
+def log_notification_results(record_id: str, results: dict, record_type: str = "ticket") -> None:
+    """Log accurate aggregate results for chat webhook delivery.
+
+    Args:
+        record_id: Ticket number, employee ID, or change number.
+        results: Delivery success keyed by service name.
+        record_type: Record label used in the log messages.
+    """
     if not results:
         logging.info(
-            "No chat webhook notifications enabled for ticket %s.",
-            ticket_number,
+            "No chat webhook notifications enabled for %s %s.",
+            record_type,
+            record_id,
         )
         return
 
@@ -146,14 +292,16 @@ def log_notification_results(ticket_number: str, results: dict) -> None:
 
     if successful_services:
         logging.info(
-            "Webhook notifications sent successfully for ticket %s: %s",
-            ticket_number,
+            "Webhook notifications sent successfully for %s %s: %s",
+            record_type,
+            record_id,
             ", ".join(successful_services),
         )
     if failed_services:
         logging.error(
-            "Webhook notifications failed for ticket %s: %s",
-            ticket_number,
+            "Webhook notifications failed for %s %s: %s",
+            record_type,
+            record_id,
             ", ".join(failed_services),
         )
 
@@ -229,7 +377,7 @@ def send_discord_notification(ticket_number, ticket_subject, ticket_status):
         "embeds": [
             {
                 "title": title,
-                "color": 0x58B9FF if new_ticket_status else 0xFFFF00,
+                "color": DISCORD_TICKET_COLORS.get(ticket_status.lower(), DISCORD_YELLOW),
             }
         ],
     }
@@ -342,6 +490,18 @@ def send_ntfy_notification(ticket_number: str, ticket_subject: str, ticket_statu
     Returns:
         True when ntfy accepted the message; otherwise False.
     """
+    is_new_ticket = ticket_status.lower() == "open"
+    title = f"New Ticket: {ticket_number}" if is_new_ticket else f"Ticket updated: {ticket_number}"
+    message = f"Subject: {ticket_subject}" if is_new_ticket else f"Status: {ticket_status}"
+    return _send_ntfy_message(title, message)
+
+
+def _send_ntfy_message(title: str, message: str) -> bool:
+    """Send one message to the configured ntfy topic.
+
+    Returns:
+        True when ntfy accepted the message; otherwise False.
+    """
     settings = _get_ntfy_settings()
     if settings is None:
         return False
@@ -355,11 +515,9 @@ def send_ntfy_notification(ticket_number: str, ticket_subject: str, ticket_statu
             return False
         headers["Authorization"] = f"Bearer {access_token}"
 
-    is_new_ticket = ticket_status.lower() == "open"
-    message = f"Subject: {ticket_subject}" if is_new_ticket else f"Status: {ticket_status}"
     payload = {
         "topic": topic,
-        "title": f"New Ticket: {ticket_number}" if is_new_ticket else f"Ticket updated: {ticket_number}",
+        "title": title,
         "message": message[:NTFY_MAX_MESSAGE_LENGTH],
         "priority": priority,
     }

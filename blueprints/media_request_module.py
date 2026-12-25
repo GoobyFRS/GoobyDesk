@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlparse
 from flask import Blueprint, render_template, request
 from local_handlers.local_config_loader import get_loaded_config
+from local_handlers.local_webhook_handler import send_ticket_notifications
 from local_handlers.turnstile import (
     get_turnstile_site_key,
     turnstile_is_configured,
@@ -14,7 +15,7 @@ from local_handlers.turnstile import (
 from local_handlers.ticket_builder import build_ticket_record
 from storage.ticket_store import TicketStore
 
-ALLOWED_MEDIA_TYPES = {"TV Show", "Movie", "Other"}
+ALLOWED_MEDIA_TYPES = {"TV Show", "Movie", "Audio", "Other"}
 NAME_RE = re.compile(r"^[A-Za-z0-9 .,'’-]{2,64}$")
 IMDB_HOSTS = {"imdb.com", "www.imdb.com", "m.imdb.com"}
 
@@ -153,6 +154,7 @@ def submit_media_request():
             lambda new_number: build_ticket_record(ticket_fields, new_number, source="web"))
         ticket_number = ticket["ticket_number"]
         logger.info("MEDIA REQUEST MODULE - Media request ticket %s created (type=%s).", ticket_number, media_type)
+        send_ticket_notifications(ticket_number, ticket["ticket_subject"], "Open")
         context["success_message"] = ( f"Your media request has been logged as ticket {ticket_number}.")
         context["ticket_number"] = ticket_number
         return render_template("public/media_request.html", **context)

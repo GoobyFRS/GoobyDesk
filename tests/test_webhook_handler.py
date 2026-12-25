@@ -34,6 +34,60 @@ class WebhookHandlerTests(unittest.TestCase):
         )
 
     @patch.object(local_webhook_handler, "send_webhook", return_value=True)
+    def test_employee_alert_reaches_every_enabled_service(self, send_webhook):
+        self.app.config["LOADED_CONFIG"]["webhooks"]["ntfy"] = {"enabled": True, "topic": "hr-test"}
+        with self.app.app_context():
+            results = local_webhook_handler.notify_employee_created("EMP-2026-0002", "Engineer", "")
+
+        self.assertEqual(results, {"discord": True, "slack": True, "teams365": True, "ntfy": True})
+        self.assertEqual(
+            [call.args[2] for call in send_webhook.call_args_list],
+            ["Discord", "Slack", "Teams365", "ntfy"],
+        )
+        for call in send_webhook.call_args_list:
+            self.assertIn("New Employee: EMP-2026-0002", str(call.args[1]))
+            self.assertIn("Title: Engineer - Department: Not set", str(call.args[1]))
+
+    @patch.object(local_webhook_handler, "send_webhook", return_value=True)
+    def test_change_alerts_reach_every_enabled_service(self, send_webhook):
+        self.app.config["LOADED_CONFIG"]["webhooks"]["ntfy"] = {"enabled": True, "topic": "change-test"}
+        change = {"change_number": "CHG-2026-0007", "change_short_description": "Patch firewall", "change_risk": "high"}
+        cases = (
+            ("submitted", False, "Change Submitted for Approval: CHG-2026-0007", "Patch firewall - Risk: high"),
+            ("approved", True, "Change Approved: CHG-2026-0007", "EMERGENCY - Patch firewall - Risk: high"),
+        )
+        for status, is_emergency, title, message in cases:
+            with self.subTest(status=status), self.app.app_context():
+                send_webhook.reset_mock()
+                results = local_webhook_handler.notify_change_event(
+                    {**change, "change_status": status, "is_emergency": is_emergency})
+                self.assertEqual(results, {"discord": True, "slack": True, "teams365": True, "ntfy": True})
+                for call in send_webhook.call_args_list:
+                    self.assertIn(f"'{title}'", str(call.args[1]))
+                    self.assertIn(f"'{message}'", str(call.args[1]))
+
+    @patch.object(local_webhook_handler, "send_webhook", return_value=True)
+    def test_discord_color_matches_event(self, send_webhook):
+        ticket_colors = {"Open": 0xFF0000, "In-Progress": 0xFFFF00, "Closed": 0x00FF00}
+        change_colors = {"submitted": 0xFFA500, "approved": 0x58B9FF}
+        with self.app.app_context():
+            for status, color in ticket_colors.items():
+                with self.subTest(ticket=status):
+                    local_webhook_handler.send_discord_notification("TKT-2026-0042", "Color test", status)
+                    self.assertEqual(send_webhook.call_args.args[1]["embeds"][0]["color"], color)
+            send_webhook.reset_mock()
+            local_webhook_handler.notify_employee_created("EMP-2026-0002", "Engineer", "IT")
+            discord_call = next(call for call in send_webhook.call_args_list if call.args[2] == "Discord")
+            self.assertEqual(discord_call.args[1]["embeds"][0]["color"], 0xFF0000)
+            for status, color in change_colors.items():
+                with self.subTest(change=status):
+                    send_webhook.reset_mock()
+                    local_webhook_handler.notify_change_event(
+                        {"change_number": "CHG-2026-0007", "change_status": status})
+                    discord_call = next(call for call in send_webhook.call_args_list if call.args[2] == "Discord")
+                    self.assertEqual(discord_call.args[1]["embeds"][0]["color"], color)
+
+    @patch.object(local_webhook_handler, "send_webhook", return_value=True)
     def test_enabled_discord_webhook_is_dispatched(self, send_webhook):
         with self.app.app_context():
             results = local_webhook_handler.notify_ticket_event(
