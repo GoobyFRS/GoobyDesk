@@ -23,9 +23,10 @@ class MigrateLoginStateTests(unittest.TestCase):
         self.auth_path = self.folder / "auth.json"
         self.hr_path = self.folder / "hr.json"
 
-    def write(self, accounts: list, hr_employees: list) -> None:
-        self.auth_path.write_text(json.dumps(accounts), encoding="utf-8")
-        self.hr_path.write_text(json.dumps(hr_employees), encoding="utf-8")
+    def write(self, logins: list, hr_records: list) -> None:
+        """Store made-up records in the temporary folder."""
+        self.auth_path.write_text(json.dumps(logins), encoding="utf-8")
+        self.hr_path.write_text(json.dumps(hr_records), encoding="utf-8")
 
     def migrate(self, dry_run: bool = False) -> migration.MigrationReport:
         with redirect_stdout(io.StringIO()):
@@ -103,7 +104,8 @@ class MigrateLoginStateTests(unittest.TestCase):
         report = self.migrate()
         self.assertEqual(report.changes, [])
         self.assertEqual(len(report.conflicts), 5)
-        self.assertNotIn("nouuid", " ".join(report.conflicts))
+        for file_content in ("nouuid", "retired_role"):
+            self.assertNotIn(file_content, " ".join(report.conflicts))
         self.assertEqual(self.read_accounts(), accounts)
         self.assertEqual(self.backups(), [])
 

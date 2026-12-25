@@ -49,6 +49,11 @@ def _copy_blocks(account: dict, access_block: dict) -> list[str]:
     return copied
 
 
+def _describe_role(role: str) -> str:
+    """Return a known role's name; other file content is never printed."""
+    return next((known_role for known_role in DEFAULT_ROLES if known_role == role), "an unknown role")
+
+
 def _copy_role(account: dict, hr_employee: dict) -> tuple[list[str], list[str]]:
     """Copy an HR-only role in-place and return the changes and conflicts."""
     hr_roles = resolve_employee_roles({}, hr_employee)
@@ -60,12 +65,12 @@ def _copy_role(account: dict, hr_employee: dict) -> tuple[list[str], list[str]]:
         return [], []
     # An empty "roles" list is a decision to grant nothing, so it is kept.
     if login_roles or isinstance(account.get("roles"), list):
-        kept_roles = ", ".join(login_roles) or "no role"
-        return [], [f"HR file says {hr_role}, login says {kept_roles}; login kept"]
+        kept_roles = ", ".join(_describe_role(role) for role in login_roles) or "no role"
+        return [], [f"HR file says {_describe_role(hr_role)}, login says {kept_roles}; login kept"]
     if hr_role not in DEFAULT_ROLES:
-        return [], [f"HR file has the unknown role {hr_role!r}; not copied"]
+        return [], [f"HR file has an unknown role; not copied"]
     account.update(roles=[hr_role], role=hr_role)
-    return [f"role {hr_role}"], []
+    return [f"role {_describe_role(hr_role)}"], []
 
 
 def _migrate_accounts(accounts: list[dict], hr_employees: list[dict]) -> MigrationReport:
