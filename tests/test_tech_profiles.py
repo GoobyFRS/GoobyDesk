@@ -188,26 +188,45 @@ class ProfileTestCase(unittest.TestCase):
 class FooterTests(ProfileTestCase):
     """The footer name opens the profile; the API Keys link is gone."""
 
-    def test_every_footer_links_name_to_profile_without_api_keys_link(self) -> None:
-        checked = []
+    def test_layout_links_name_to_profile_without_api_keys_link(self) -> None:
+        text = (TEMPLATE_DIRECTORY / "console" / "base.html").read_text(encoding="utf-8")
+        self.assertRegex(
+            text,
+            r"Logged In as:\s*<a href=\"\{\{ url_for\('tech_profiles\.my_profile'\) \}\}\">\s*\{\{ nav\.technician \}\}\s*</a>",
+        )
+        self.assertNotIn("api_keys_module", text)
+        self.assertNotIn("API Keys", text)
+        self.assertNotIn("account/api-keys", text)
+
+    def test_every_technician_template_extends_the_console_layout(self) -> None:
+        """Only public pages, errors and emails keep their own centered layout."""
+        own_layout = {
+            "console/base.html",
+            "new-ticket-email.html",
+            "public/bouncer.html",
+            "public/index.html",
+            "public/login.html",
+            "public/media_request.html",
+            "public/signup.html",
+            "errors/400.html",
+            "errors/403.html",
+            "errors/404.html",
+            "errors/500.html",
+        }
+        checked = 0
         for template in sorted(TEMPLATE_DIRECTORY.rglob("*.html")):
-            text = template.read_text(encoding="utf-8")
-            if "Logged In as" not in text:
+            relative = template.relative_to(TEMPLATE_DIRECTORY).as_posix()
+            if relative in own_layout or template.name.startswith("_"):
                 continue
-            checked.append(template.relative_to(TEMPLATE_DIRECTORY).as_posix())
-            footer = text[text.index("Logged In as"):]
-            footer = footer[:footer.index("</p>")]
-            with self.subTest(template=str(template.relative_to(TEMPLATE_DIRECTORY))):
-                self.assertRegex(
-                    text,
-                    r"Logged In as:\s*<a href=\"\{\{ url_for\('tech_profiles\.my_profile'\) \}\}\">\s*\{\{ (?:loggedInTech|nav\.technician) \}\}\s*</a>",
-                )
-                self.assertNotIn("api_keys_module", text)
-                self.assertNotIn("API Keys", footer)
-                self.assertNotIn("account/api-keys", text)
-        # Pages on the console layout share one header, so the layout is the
-        # template that must carry the profile link.
-        self.assertIn("console/base.html", checked)
+            if template.stat().st_size == 0:
+                continue  # Placeholders kept for issue #195.
+            checked += 1
+            with self.subTest(template=relative):
+                text = template.read_text(encoding="utf-8")
+                self.assertIn('{% extends "console/base.html" %}', text)
+                self.assertNotIn("Logged In as", text)
+                self.assertNotIn('class="container', text)
+        self.assertGreaterEqual(checked, 15)
 
     def test_rendered_footer_links_to_profile(self) -> None:
         self.sign_in("alice")
@@ -216,6 +235,37 @@ class FooterTests(ProfileTestCase):
             with self.subTest(path=path):
                 self.assertIn('Logged In as: <a href="/profile">', body)
                 self.assertNotIn("API Keys</a>", body)
+
+
+class ConsoleLayoutTests(ProfileTestCase):
+    """The profile page uses the console and never auto-refreshes."""
+
+    def test_profile_pages_use_console_without_refresh_or_highlight(self) -> None:
+        self.sign_in("alice")
+        token = self.csrf_for("uuid-alice")
+        pages = {
+            "own": self.client.get("/profile/uuid-alice"),
+            "new key": self.client.post("/profile/uuid-alice/api-keys", data={
+                "csrf_token": token, "name": "my key", "expiry_days": "30"}),
+            "rejected password": self.client.post("/profile/uuid-alice/password", data={
+                "csrf_token": token, "current_password": "wrong",
+                "new_password": "x", "confirm_password": "y"}),
+        }
+        for label, response in pages.items():
+            body = response.get_data(as_text=True)
+            with self.subTest(page=label):
+                self.assertIn('class="console"', body)
+                self.assertNotIn('http-equiv="refresh"', body)
+                self.assertNotIn('aria-current="page"', body)
+        self.assertIn("Save this API key once", pages["new key"].get_data(as_text=True))
+        self.assertIn('role="alert"', pages["rejected password"].get_data(as_text=True))
+
+    def test_admin_viewing_another_profile_gets_console_without_owner_forms(self) -> None:
+        self.sign_in("root", roles=("admin",))
+        body = self.client.get("/profile/uuid-alice").get_data(as_text=True)
+        self.assertIn('class="console"', body)
+        self.assertNotIn("Change Password", body)
+        self.assertNotIn('name="expiry_days"', body)
 
 
 class RoutingTests(ProfileTestCase):
