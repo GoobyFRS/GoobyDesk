@@ -8,7 +8,7 @@ import hashlib
 import hmac
 from unittest.mock import patch
 
-from flask import render_template
+from flask import render_template, session
 
 import blueprints.api_module as api_module
 import blueprints.appid_module as appid_module
@@ -21,6 +21,7 @@ import blueprints.reports_module as reports_module
 import blueprints.serviceid_module as serviceid_module
 
 from app import app
+from local_handlers.console_nav import build_console_nav
 from storage.serviceid_store import ServiceIdStore
 from tests.session_accounts import trust_session_roles
 
@@ -162,7 +163,11 @@ class AppIdPlaceholderTests(BlueprintRouteTests):
         ]
         self._set_auth_session()
         with self.app.test_request_context():
-            expected_page = render_template("under_construction.html")
+            session["technician"] = "alice"
+            session["roles"] = ["itsm_technician"]
+            expected_page = render_template(
+                "under_construction.html", nav=build_console_nav("module:appid")
+            )
 
         for method, url in placeholder_requests:
             with self.subTest(method=method, url=url):
