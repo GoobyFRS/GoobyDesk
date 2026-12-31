@@ -734,3 +734,13 @@
         order: 1;
     }
 }
+
+.console .panel-body h3 {
+    margin: 14px 0 4px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.console .panel-body h3:first-child {
+    margin-top: 0;
+}

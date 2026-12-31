@@ -1,36 +1,24 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="Create New Change">
-    <meta name="robots" content="noindex, nofollow"> <!--Discourage Search Engine Indexing of this page-->
-    <meta name="theme-color" content="#284389">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>Create New Change - GoobyDesk</title>
-</head>
-<body>
-    <main class="container container--narrow">
-        <div class="logo">
-            <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
-        </div>
-        <h2>New Change</h2>
-        <p class="text-muted">Fields marked with * are required.</p>
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb, panel %}
+{% block title %}Create New Change{% endblock %}
+{% block content %}
+{{ breadcrumb("Changes", url_for('changes_module.changes_home')) }}
+<div class="console-title">
+    <h1>New Change</h1>
+</div>
+<p class="text-muted">Fields marked with * are required.</p>
 
-        {% if error %}
-        <div class="alert alert--danger" role="alert">{{ error }}</div>
-        {% endif %}
+{% if error %}
+<div class="alert alert--danger" role="alert">{{ error }}</div>
+{% endif %}
 
-        {% set values = form_values or {} %}
+{% set values = form_values or {} %}
 
-        <form method="POST" action="{{ url_for('changes_module.submit_new') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<form method="POST" action="{{ url_for('changes_module.submit_new') }}" class="console-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="record-column">
+        {% call panel("Summary") %}
+        <div class="form-field">
             <label for="change_short_description">Short Description *</label>
             <input
                 type="text"
@@ -40,93 +28,113 @@
                 maxlength="120"
                 required
             >
+        </div>
 
+        <div class="form-field">
             <label for="change_description">Detailed Description</label>
             <textarea id="change_description" name="change_description" rows="4">{{ values.get('change_description', '') }}</textarea>
+        </div>
 
-            <div class="form-row">
-                <div>
-                    <label for="change_urgency">Urgency</label>
-                    <select id="change_urgency" name="change_urgency">
-                        {% set urgency_value = values.get('change_urgency', 'normal')|lower %}
-                        <option value="low" {% if urgency_value == 'low' %}selected{% endif %}>Low</option>
-                        <option value="normal" {% if urgency_value == 'normal' %}selected{% endif %}>Normal</option>
-                        <option value="high" {% if urgency_value == 'high' %}selected{% endif %}>High</option>
-                    </select>
-                </div>
-                <div>
-                    <label for="impacted_service_id">Impacted Service</label>
-                    <input type="text" id="impacted_service_id" name="impacted_service_id" value="{{ values.get('impacted_service_id', '') }}">
-                </div>
+        <div class="form-grid">
+            <div>
+                <label for="change_urgency">Urgency</label>
+                <select id="change_urgency" name="change_urgency">
+                    {% set urgency_value = values.get('change_urgency', 'normal')|lower %}
+                    <option value="low" {% if urgency_value == 'low' %}selected{% endif %}>Low</option>
+                    <option value="normal" {% if urgency_value == 'normal' %}selected{% endif %}>Normal</option>
+                    <option value="high" {% if urgency_value == 'high' %}selected{% endif %}>High</option>
+                </select>
             </div>
+            <div>
+                <label for="impacted_service_id">Impacted Service</label>
+                <input type="text" id="impacted_service_id" name="impacted_service_id" value="{{ values.get('impacted_service_id', '') }}">
+            </div>
+        </div>
 
+        <div class="form-field">
             <label for="implementor_id">Assigned Implementor</label>
             <input type="text" id="implementor_id" name="implementor_id" value="{{ values.get('implementor_id', '') }}">
+        </div>
 
+        <div class="form-field">
             <label for="business_impact">Business Impact</label>
             <textarea id="business_impact" name="business_impact" rows="3">{{ values.get('business_impact', '') }}</textarea>
+        </div>
+        {% endcall %}
 
+        {% call panel("Plans") %}
+        <div class="form-field">
             <label for="implement_plan">Implement Plan *</label>
             <textarea id="implement_plan" name="implement_plan" rows="4" required>{{ values.get('implement_plan', '') }}</textarea>
+        </div>
 
+        <div class="form-field">
             <label for="test_accept_plan">Test Plan *</label>
             <textarea id="test_accept_plan" name="test_accept_plan" rows="4" required>{{ values.get('test_accept_plan', '') }}</textarea>
+        </div>
 
+        <div class="form-field">
             <label for="rollback_plan">Rollback Plan *</label>
             <textarea id="rollback_plan" name="rollback_plan" rows="4" required>{{ values.get('rollback_plan', '') }}</textarea>
+        </div>
 
+        <div class="form-field">
             <label for="communication_plan">Communication Plan</label>
             <textarea id="communication_plan" name="communication_plan" rows="3">{{ values.get('communication_plan', '') }}</textarea>
+        </div>
 
+        <div class="form-field">
             <label for="escalation_plan">Escalation Plan</label>
             <textarea id="escalation_plan" name="escalation_plan" rows="3">{{ values.get('escalation_plan', '') }}</textarea>
+        </div>
+        {% endcall %}
 
+        {% call panel("Risk and schedule") %}
+        <div class="form-field">
             <label>
                 <input type="checkbox" name="is_emergency" value="true" {% if values.get('is_emergency') == 'true' %}checked{% endif %}>
                 Emergency change
             </label>
+        </div>
 
-            <div class="form-row">
-                <div>
-                    <label for="change_risk">Risk</label>
-                    <select id="change_risk" name="change_risk">
-                        {% set risk_value = values.get('change_risk', 'medium')|lower %}
-                        <option value="low" {% if risk_value == 'low' %}selected{% endif %}>Low</option>
-                        <option value="medium" {% if risk_value == 'medium' %}selected{% endif %}>Medium</option>
-                        <option value="high" {% if risk_value == 'high' %}selected{% endif %}>High</option>
-                    </select>
-                </div>
-                <div>
-                    <label for="planned_start_timestamp">Planned Start *</label>
-                    <input
-                        type="datetime-local"
-                        id="planned_start_timestamp"
-                        name="planned_start_timestamp"
-                        value="{{ values.get('planned_start_timestamp', '') }}"
-                        required
-                    >
-                </div>
+        <div class="form-grid">
+            <div>
+                <label for="change_risk">Risk</label>
+                <select id="change_risk" name="change_risk">
+                    {% set risk_value = values.get('change_risk', 'medium')|lower %}
+                    <option value="low" {% if risk_value == 'low' %}selected{% endif %}>Low</option>
+                    <option value="medium" {% if risk_value == 'medium' %}selected{% endif %}>Medium</option>
+                    <option value="high" {% if risk_value == 'high' %}selected{% endif %}>High</option>
+                </select>
             </div>
+            <div>
+                <label for="planned_start_timestamp">Planned Start *</label>
+                <input
+                    type="datetime-local"
+                    id="planned_start_timestamp"
+                    name="planned_start_timestamp"
+                    value="{{ values.get('planned_start_timestamp', '') }}"
+                    required
+                >
+            </div>
+            <div>
+                <label for="planned_end_timestamp">Planned End *</label>
+                <input
+                    type="datetime-local"
+                    id="planned_end_timestamp"
+                    name="planned_end_timestamp"
+                    value="{{ values.get('planned_end_timestamp', '') }}"
+                    required
+                >
+            </div>
+        </div>
+        {% endcall %}
+    </div>
 
-            <div class="form-row">
-                <div>
-                    <label for="planned_end_timestamp">Planned End *</label>
-                    <input
-                        type="datetime-local"
-                        id="planned_end_timestamp"
-                        name="planned_end_timestamp"
-                        value="{{ values.get('planned_end_timestamp', '') }}"
-                        required
-                    >
-                </div>
-            </div>
-
-            <div class="form-actions record-actions">
-                <button type="submit" class="submit-btn record-action">Submit Change</button>
-                <button type="submit" class="secondary-btn record-action" form="change-cancel-form" formnovalidate>Cancel</button>
-            </div>
-        </form>
-        <form id="change-cancel-form" method="get" action="{{ url_for('changes_module.changes_home') }}"></form>
-    </main>
-</body>
-</html>
+    <div class="form-actions record-actions">
+        <button type="submit" class="console-button console-button--primary record-action">Submit Change</button>
+        <button type="submit" class="console-button record-action" form="change-cancel-form" formnovalidate>Cancel</button>
+    </div>
+</form>
+<form id="change-cancel-form" method="get" action="{{ url_for('changes_module.changes_home') }}"></form>
+{% endblock %}
