@@ -12,7 +12,7 @@
 
 {% macro render_value(value) -%}
     {% if value is mapping %}
-        <div class="ticket-details">
+        <div class="nested-record">
                 {% for key, nested_value in value.items() %}
                 {% if key not in ['crm_worknotes', 'job_title', 'language', 'updated'] and nested_value is not none %}
                     <p><strong>{{ format_label(key) }}:</strong> {{ render_value(nested_value) }}</p>
@@ -21,7 +21,7 @@
         </div>
     {% elif value is sequence and value is not string %}
         {% if value %}
-            <ul class="notes-list">
+            <ul class="note-list">
                 {% for item in value %}
                     <li>{{ render_value(item) }}</li>
                 {% endfor %}
@@ -46,224 +46,155 @@
     <p><strong>{{ label }}:</strong> {{ render_value(value) }}</p>
 {%- endmacro %}
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="Customer Profile">
-    <meta name="robots" content="noindex, nofollow"> <!--Discourage Search Engine Indexing of this page-->
-    <meta name="theme-color" content="#284389"> <!-- Mobile Browser stylized address bar.-->
-    <meta http-equiv="X-UA-Compatible" content="IE=edge"> <!-- Force IE to use latest rendering engine available.-->
-    <meta http-equiv="refresh" content="600"> <!-- 10 Minute Page Refresh -->
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <!-- Performance Enhancements -->
-    <title>{{ customer.get('preferred_name', customer.first_name) }} {{ customer.last_name }} — GoobyDesk CRM</title>
-</head>
-<body>
-    <main class="container container--wide">
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb, facts, note_list, panel, stat_strip, status, tag %}
+{% set display_name = customer.get('preferred_name', customer.first_name) ~ ' ' ~ customer.last_name %}
+{% set address = customer.get('address', {}) %}
+{% set created_date = customer.get('created')[:10] if customer.get('created') else '—' %}
+{% block title %}{{ display_name }} - CRM{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="600">{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='main.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ breadcrumb("Customers", url_for('crm_module.crm_dashboard')) }}
+<div class="console-title">
+    <h1>{{ display_name }}</h1>
+    <span class="record-meta">{{ customer.get('customer_id', customer.uuid) }}</span>
+    <a class="console-button" href="{{ url_for('crm_module.edit_customer', uuid=customer.get('uuid')) }}">Edit customer</a>
+</div>
+<p>
+    {% if customer.get('vip') %}{{ tag("VIP", "accent") }}{% endif %}
+    {% if customer.get('content_creator') %}{{ tag("Content Creator", "info") }}{% endif %}
+    {% if customer.get('status') == 'active' %}
+        {{ status("Active", "success") }}
+    {% elif customer.get('status') == 'suspended' %}
+        {{ status("Suspended", "danger") }}
+    {% else %}
+        {{ status(customer.get('status', 'Unknown') | capitalize, "muted") }}
+    {% endif %}
+</p>
 
-        <div class="page-header">
-            <div>
-                <div class="profile-name">
-                    <h2 class="card-title">{{ customer.get('preferred_name', customer.first_name) }} {{ customer.last_name }}</h2>
-                    {% if customer.get('vip') %}
-                        <span class="badge badge-primary">VIP</span>
-                    {% endif %}
-                    {% if customer.get('content_creator') %}
-                        <span class="badge badge-info">Content Creator</span>
-                    {% endif %}
-                    {% if customer.get('status') == 'active' %}
-                        <span class="badge badge-success">Active</span>
-                    {% elif customer.get('status') == 'suspended' %}
-                        <span class="badge badge-danger">Suspended</span>
-                    {% else %}
-                        <span class="badge badge-secondary">{{ customer.get('status', 'Unknown') | capitalize }}</span>
-                    {% endif %}
-                </div>
-                <p class="text-muted">{{ customer.get('customer_id', customer.uuid) }}</p>
-            </div>
-            <div class="page-header-actions">
-                <a href="{{ url_for('crm_module.edit_customer', uuid=customer.get('uuid')) }}" class="submit-btn warning-btn">Edit Customer</a>
-                <a href="{{ url_for('crm_module.crm_dashboard') }}" class="submit-btn secondary-btn">&larr; Back to Dashboard</a>
+{{ stat_strip([
+    ("Lifetime Value", "$" ~ "{:,.2f}".format(customer.get('lifetime_value', 0)) ~ " " ~ customer.get('billing_currency', '')),
+    ("Risk Level", customer.get('risk_level', '—') | capitalize),
+    ("Customer Since", created_date),
+]) }}
+
+<div class="record-layout">
+    <div class="record-column">
+        {% call panel("Contact Details") %}
+        {{ facts([
+            ("Full Name", customer.get('preferred_name', customer.get('first_name', '')) ~ ' ' ~ customer.get('last_name', '')),
+            ("Email", customer.get('email', '—')),
+            ("Phone Number", customer.get('phone') or '—'),
+            ("Street Address", address.get('street') or '—'),
+            ("Street Address 2", address.get('street_2') or address.get('street_address_2') or '—'),
+            ("City", address.get('city') or '—'),
+            ("State", address.get('state') or '—'),
+            ("Zip Code", address.get('postal_code') or '—'),
+            ("Country", address.get('country') or 'US'),
+            ("Timezone", customer.get('timezone') or 'UTC'),
+            ("Billing Currency", customer.get('billing_currency') or 'USD'),
+            ("Marketing Opt-In", 'Yes' if customer.get('marketing_opt_in') else 'No'),
+            ("Maintenance Notifications", 'Yes' if customer.get('maintenance_notifications') else 'No'),
+            ("Minecraft Username", customer.get('minecraft', {}).get('username') or '—'),
+            ("Discord Username", customer.get('discord', {}).get('username') or '—'),
+        ]) }}
+        {% endcall %}
+
+        {% call panel("Custom Data") %}
+        {{ render_field('Managed Licenses', customer.get('licenses', []) if customer.get('licenses') else none) }}
+        {{ render_field('Domains', customer.get('domains', []) if customer.get('domains') else none) }}
+        <h3>Services</h3>
+        {% if linked_services %}
+            <p>
+            {% for service in linked_services %}
+                <a href="{{ url_for('serviceid_module.service_profile', uuid=service.get('uuid')) }}" class="tag tone-info">{{ service.get('service_id', service.get('uuid')) }}</a>
+            {% endfor %}
+            </p>
+        {% elif customer.get('services') %}
+            <p>
+            {% for service in customer.services %}
+                {{ tag(service, "info") }}
+            {% endfor %}
+            </p>
+        {% else %}
+            <p class="text-muted">No services on file.</p>
+        {% endif %}
+        <h3>Account Tags</h3>
+        {% if customer.get('account_tags') %}
+            <p>
+            {% for account_tag in customer.account_tags %}
+                {{ tag(account_tag, "muted") }}
+            {% endfor %}
+            </p>
+        {% else %}
+            <p class="text-muted">No tags on file.</p>
+        {% endif %}
+        {% endcall %}
+
+        {% call panel("Add Note") %}
+        <div class="console-form">
+            <label for="customer_note_content">Note</label>
+            <textarea id="customer_note_content" rows="4" placeholder="Add a note..."></textarea>
+            <div class="form-actions record-actions">
+                <button type="button" class="console-button console-button--primary" onclick="submitCustomerNote('{{ customer.uuid }}')">Add Note</button>
             </div>
         </div>
+        {% endcall %}
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-messages">
-                {% for category, msg in messages %}
-                    <div class="flash {{ category }}">{{ msg }}</div>
-                {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
+        {% call panel("Customer Profile Notes") %}
+        {% if customer.get('crm_worknotes') %}
+            {{ note_list(customer.crm_worknotes) }}
+        {% else %}
+            <p class="text-muted">No notes on file.</p>
+        {% endif %}
+        {% endcall %}
 
-        <div class="stats-grid">
-            <div class="stat-card">
-                <div class="stat-card-title">Lifetime Value</div>
-                <div class="stat-card-value">${{ "{:,.2f}".format(customer.get('lifetime_value', 0)) }} {{ customer.get('billing_currency', '') }}</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-card-title">Risk Level</div>
-                <div class="stat-card-value">{{ customer.get('risk_level', '—') | capitalize }}</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-card-title">Customer Since</div>
-                {% set _created = customer.get('created') %}
-                <div class="stat-card-value stat-card-value--compact">{{ _created[:10] if _created else '—' }}</div>
-            </div>
-        </div>
+        {% call panel("Full Customer Record") %}
+        <div class="nested-record">{{ render_value(customer) }}</div>
+        {% endcall %}
+    </div>
 
-        <div class="grid grid-2">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Account Overview</h3></div>
-                <div class="card-body ticket-details">
-                    {{ render_field('Preferred Name', customer.get('preferred_name') or customer.get('first_name')) }}
-                    {{ render_field('Account Tier', customer.get('account_tier', 'basic') | capitalize) }}
-                    {{ render_field('VIP Status', 'Yes' if customer.get('vip') else 'No') }}
-                    <p><strong>Customer Since:</strong> {{ customer.get('created')[:10] if customer.get('created') else '—' }}{% if customer_tenure %} <span class="text-muted">({{ customer_tenure }})</span>{% endif %}</p>
-                    {{ render_field('Preferred Contact Method', customer.get('preferred_contact', '—') | capitalize) }}
-                    {{ render_field('Assigned Account Manager', customer.get('assigned_account_manager') or 'Unassigned') }}
-                </div>
-            </div>
+    <aside class="record-column" aria-label="Customer details">
+        {% call panel("Account Overview") %}
+        {{ facts([
+            ("Preferred Name", customer.get('preferred_name') or customer.get('first_name')),
+            ("Account Tier", customer.get('account_tier', 'basic') | capitalize),
+            ("VIP Status", 'Yes' if customer.get('vip') else 'No'),
+            ("Customer Since", created_date ~ ((' (' ~ customer_tenure ~ ')') if customer_tenure else '')),
+            ("Preferred Contact Method", customer.get('preferred_contact', '—') | capitalize),
+            ("Assigned Account Manager", customer.get('assigned_account_manager') or 'Unassigned'),
+        ]) }}
+        {% endcall %}
 
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Access and Security</h3></div>
-                <div class="card-body ticket-details">
-                    {{ render_field('Account Status', customer.get('status', 'Unknown') | capitalize) }}
-                    {{ render_field('Email Verified', 'Yes' if customer.get('email_verified') else 'No') }}
-                    {{ render_field('Account Locked', 'Yes' if customer.get('account_locked') else 'No') }}
-                    {{ render_field('MFA Enabled', 'Yes' if customer.get('mfa_enabled') else 'No') }}
-                    {{ render_field('Last Login', customer.get('last_login') or 'Never') }}
-                </div>
-            </div>
-        </div>
+        {% call panel("Access and Security") %}
+        {{ facts([
+            ("Account Status", customer.get('status', 'Unknown') | capitalize),
+            ("Email Verified", 'Yes' if customer.get('email_verified') else 'No'),
+            ("Account Locked", 'Yes' if customer.get('account_locked') else 'No'),
+            ("MFA Enabled", 'Yes' if customer.get('mfa_enabled') else 'No'),
+            ("Last Login", customer.get('last_login') or 'Never'),
+        ]) }}
+        {% endcall %}
 
-        <div class="grid grid-2">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Contact Details</h3></div>
-                <div class="card-body ticket-details">
-                    {{ render_field('Full Name', customer.get('preferred_name', customer.get('first_name', '')) ~ ' ' ~ customer.get('last_name', '')) }}
-                    {{ render_field('Email', customer.get('email', '—')) }}
-                    {{ render_field('Phone Number', customer.get('phone') or '—') }}
-                    {{ render_field('Street Address', customer.get('address', {}).get('street') or '—') }}
-                    {{ render_field('Street Address 2', customer.get('address', {}).get('street_2') or customer.get('address', {}).get('street_address_2') or '—') }}
-                    {{ render_field('City', customer.get('address', {}).get('city') or '—') }}
-                    {{ render_field('State', customer.get('address', {}).get('state') or '—') }}
-                    {{ render_field('Zip Code', customer.get('address', {}).get('postal_code') or '—') }}
-                    {{ render_field('Country', customer.get('address', {}).get('country') or 'US') }}
-                    {{ render_field('Timezone', customer.get('timezone') or 'UTC') }}
-                    {{ render_field('Billing Currency', customer.get('billing_currency') or 'USD') }}
-                    {{ render_field('Marketing Opt-In', 'Yes' if customer.get('marketing_opt_in') else 'No') }}
-                    {{ render_field('Maintenance Notifications', 'Yes' if customer.get('maintenance_notifications') else 'No') }}
-                    {{ render_field('Minecraft Username', customer.get('minecraft', {}).get('username') or '—') }}
-                    {{ render_field('Discord Username', customer.get('discord', {}).get('username') or '—') }}
-                </div>
-            </div>
+        {% call panel("Support Details") %}
+        {{ facts([
+            ("Customer Type", customer.get('customer_type', 'individual') | capitalize),
+            ("Risk Level", customer.get('risk_level', 'low') | capitalize),
+            ("Lifetime Account Value", '$' ~ "{:,.2f}".format(customer.get('lifetime_value', 0)) ~ ' ' ~ customer.get('billing_currency', '')),
+            ("Support Contract", 'Yes' if customer.get('support_contract', {}).get('enabled') else 'No'),
+            ("SLA Contract", customer.get('support_contract', {}).get('sla') or 'None'),
+        ]) }}
+        {% endcall %}
 
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Support Details</h3></div>
-                <div class="card-body ticket-details">
-                    {{ render_field('Customer Type', customer.get('customer_type', 'individual') | capitalize) }}
-                    {{ render_field('Risk Level', customer.get('risk_level', 'low') | capitalize) }}
-                    {{ render_field('Lifetime Account Value', '$' ~ "{:,.2f}".format(customer.get('lifetime_value', 0)) ~ ' ' ~ customer.get('billing_currency', '')) }}
-                    {{ render_field('Support Contract', 'Yes' if customer.get('support_contract', {}).get('enabled') else 'No') }}
-                    {{ render_field('SLA Contract', customer.get('support_contract', {}).get('sla') or 'None') }}
-                </div>
-            </div>
-        </div>
-
-        <div class="grid grid-2">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Custom Data</h3></div>
-                <div class="card-body ticket-details">
-                    {{ render_field('Managed Licenses', customer.get('licenses', []) if customer.get('licenses') else none) }}
-                    {{ render_field('Domains', customer.get('domains', []) if customer.get('domains') else none) }}
-                    <h4 class="section-title">Services</h4>
-                    {% if linked_services %}
-                        <div class="tag-list">
-                            {% for service in linked_services %}
-                                <a href="{{ url_for('serviceid_module.service_profile', uuid=service.get('uuid')) }}" class="badge badge-info">{{ service.get('service_id', service.get('uuid')) }}</a>
-                            {% endfor %}
-                        </div>
-                    {% elif customer.get('services') %}
-                        <div class="tag-list">
-                            {% for service in customer.services %}
-                                <span class="badge badge-info">{{ service }}</span>
-                            {% endfor %}
-                        </div>
-                    {% else %}
-                        <p class="text-muted text-muted--flush">No services on file.</p>
-                    {% endif %}
-                    <h4 class="section-title">Account Tags</h4>
-                    {% if customer.get('account_tags') %}
-                        <div class="tag-list">
-                            {% for tag in customer.account_tags %}
-                                <span class="badge badge-secondary">{{ tag }}</span>
-                            {% endfor %}
-                        </div>
-                    {% else %}
-                        <p class="text-muted text-muted--flush">No tags on file.</p>
-                    {% endif %}
-                </div>
-            </div>
-
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Record Audit</h3></div>
-                <div class="card-body ticket-details">
-                    {{ render_field('Creation Source', customer.get('audit', {}).get('creation_source') or 'auth_web') }}
-                    {{ render_field('Created Timestamp', customer.get('created') or '—') }}
-                    {{ render_field('Last Modified Timestamp', customer.get('audit', {}).get('last_modified') or customer.get('updated') or '—') }}
-                    {{ render_field('Last Modified By', customer.get('audit', {}).get('last_modified_by') or '—') }}
-                </div>
-            </div>
-        </div>
-
-        <h3 class="section-title">Full Customer Record</h3>
-        <div class="card">
-            <div class="card-body">
-                <div class="three-col-record">{{ render_value(customer) }}</div>
-            </div>
-        </div>
-
-        <div class="profile-extras">
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Add Note</h3></div>
-                <div class="card-body">
-                    <textarea id="customer_note_content" placeholder="Add a note..."></textarea>
-                    <button type="button" class="submit-btn" onclick="submitCustomerNote('{{ customer.uuid }}')">Add Note</button>
-                </div>
-            </div>
-
-            <div class="card">
-                <div class="card-header"><h3 class="card-title">Customer Profile Notes</h3></div>
-                <div class="card-body">
-                    {% if customer.get('crm_worknotes') %}
-                        <ul class="notes-list">
-                            {% for note in customer.crm_worknotes %}
-                            <li>
-                                <div class="note-meta">{{ note.get('created_by', 'Unknown') }} &middot; {{ note.get('date', '') }}</div>
-                                {{ note.get('note', '') }}
-                            </li>
-                            {% endfor %}
-                        </ul>
-                    {% else %}
-                        <p class="text-muted text-muted--flush">No notes on file.</p>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-
-        <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ loggedInTech }}</a> |
-            <br>
-            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> | <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> | <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> | <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> | <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> | <a href="{{ url_for('reports_module.reports_home') }}">Reports</a>
-        </p>
-</main>
-</body>
-</html>
+        {% call panel("Record Audit") %}
+        {{ facts([
+            ("Creation Source", customer.get('audit', {}).get('creation_source') or 'auth_web'),
+            ("Created Timestamp", customer.get('created') or '—'),
+            ("Last Modified Timestamp", customer.get('audit', {}).get('last_modified') or customer.get('updated') or '—'),
+            ("Last Modified By", customer.get('audit', {}).get('last_modified_by') or '—'),
+        ]) }}
+        {% endcall %}
+    </aside>
+</div>
+{% endblock %}

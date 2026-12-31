@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime
 from functools import wraps
 
+from local_handlers.console_nav import build_console_nav
 from flask import Blueprint, render_template, request, redirect, url_for, session, Response, flash
 from markupsafe import escape
 from local_handlers.request_transaction import request_transaction
@@ -169,6 +170,11 @@ def _update_customer_record(customer: dict, form: dict) -> None:
     }
 
 
+def _crm_nav():
+    """Return the console menu with the CRM module highlighted."""
+    return build_console_nav("module:crm")
+
+
 # Dashboard Route
 @crm_module_bp.route("/", methods=["GET"])
 @role_required(ROLE_ITSM_TECH)
@@ -198,7 +204,7 @@ def crm_dashboard():
     return render_template(
         "crm/crm_dashboard.html",
         customers=displayed_customers,
-        loggedInTech=actor,
+        nav=_crm_nav(),
         stats=crm_base_stats,
         show_all=show_all,
     )
@@ -217,7 +223,7 @@ def _new_customer():
     actor = resolve_preferred_name(session.get("technician"))
     if request.method == "GET":
         logger.info("CRM MODULE - Customer create form opened actor=%s", pseudonymize_actor(actor))
-        return render_template("crm/submit_new.html")
+        return render_template("crm/submit_new.html", nav=_crm_nav())
 
     form = {key: value for key, value in request.form.items()}
 
@@ -230,7 +236,8 @@ def _new_customer():
         )
         return render_template(
             "crm/submit_new.html",
-            error="First Name, Last Name, and a valid Email are required."
+            error="First Name, Last Name, and a valid Email are required.",
+            nav=_crm_nav(),
         ), 400
 
     customers = load_customers_file()
@@ -303,7 +310,7 @@ def customer_profile(uuid):
         customer=customer,
         linked_services=linked_services,
         customer_tenure=_format_tenure(customer.get("created")),
-        loggedInTech=actor,
+        nav=_crm_nav(),
     )
 
 @crm_module_bp.route("/customer/<uuid>/append_note", methods=["POST"])
@@ -366,7 +373,7 @@ def _edit_customer(uuid):
 
     if request.method == "GET":
         logger.info("CRM MODULE - Customer edit form opened actor=%s customer_id=%s uuid=%s", pseudonymize_actor(actor), customer.get("customer_id"), uuid)
-        return render_template("crm/submit_new.html", customer=customer, loggedInTech=actor)
+        return render_template("crm/submit_new.html", customer=customer, nav=_crm_nav())
 
     form = {key: value for key, value in request.form.items()}
     ok, _missing = require_fields(form, ["first_name", "last_name", "email"])
@@ -378,7 +385,7 @@ def _edit_customer(uuid):
         )
         return render_template("crm/submit_new.html",customer=customer,
             error="First Name, Last Name, and a valid Email are required.",
-            loggedInTech=actor,), 400
+            nav=_crm_nav(),), 400
 
     _update_customer_record(customer, form)
 

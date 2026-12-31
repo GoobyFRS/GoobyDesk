@@ -744,3 +744,12 @@
 .console .panel-body h3:first-child {
     margin-top: 0;
 }
+
+.nested-record p {
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+}
+
+.nested-record .nested-record {
+    margin-left: 16px;
+}
