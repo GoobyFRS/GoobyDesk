@@ -5,6 +5,8 @@ import logging
 import uuid
 from datetime import datetime
 
+from local_handlers.console_nav import build_console_nav
+from local_handlers.record_views import build_service_row
 from flask import (
     Blueprint,
     flash,
@@ -206,7 +208,7 @@ def _service_form_error(
         app_profiles=APP_PROFILES,
         default_service=normalize_service_record({}),
         service=display_service if service else None,
-        loggedInTech=actor,
+        nav=build_console_nav("module:serviceid"),
         customers=load_customers_file(),
         selected_customer_id=str(form.get("customer_id") or ""),
         selected_customer_uuid=str(form.get("customer_uuid") or ""),
@@ -301,7 +303,7 @@ def _import_services_csv():
         logger.info("SERVICEID MODULE - CSV import form opened actor=%s", pseudonymize_actor(actor))
         return render_template(
             "serviceid/import_csv.html",
-            loggedInTech=actor,
+            nav=build_console_nav("module:serviceid"),
         )
 
     uploaded_file = request.files.get("csv_file")
@@ -309,7 +311,7 @@ def _import_services_csv():
         logger.warning("SERVICEID MODULE - CSV import rejected actor=%s reason=missing_file", pseudonymize_actor(actor))
         return render_template(
             "serviceid/import_csv.html",
-            loggedInTech=actor,
+            nav=build_console_nav("module:serviceid"),
             error="Choose a CSV file to import.",
         ), 400
 
@@ -319,7 +321,7 @@ def _import_services_csv():
         logger.warning("SERVICEID MODULE - CSV import rejected actor=%s reason=missing_headers", pseudonymize_actor(actor))
         return render_template(
             "serviceid/import_csv.html",
-            loggedInTech=actor,
+            nav=build_console_nav("module:serviceid"),
             error="The CSV file must include a header row.",
         ), 400
 
@@ -406,7 +408,7 @@ def _import_services_csv():
     )
     return render_template(
         "serviceid/import_csv.html",
-        loggedInTech=actor,
+        nav=build_console_nav("module:serviceid"),
         imported_count=imported_count,
         updated_count=updated_count,
         row_errors=row_errors,
@@ -428,10 +430,13 @@ def serviceid_dashboard():
         len(services),
         len(displayed_services),
         show_all,)
+    rows = [build_service_row(service) for service in displayed_services]
     return render_template(
         "serviceid/dashboard.html",
-        services=displayed_services,
-        loggedInTech=actor,
+        rows=rows,
+        type_options=sorted({row.type_label for row in rows if row.type_label != "—"}),
+        health_options=sorted({row.health_label for row in rows}),
+        nav=build_console_nav("module:serviceid"),
         show_all=show_all,)
 
 @serviceid_module_bp.route("/profile/<uuid>", methods=["GET"])
@@ -450,7 +455,7 @@ def service_profile(uuid):
         sections=SECTIONS,
         app_profiles=APP_PROFILES,
         service=service,
-        loggedInTech=actor,)
+        nav=build_console_nav("module:serviceid"),)
 
 @serviceid_module_bp.route("/edit/<uuid>", methods=["GET", "POST"])
 @role_required(ROLE_ITSM_TECH)
@@ -476,7 +481,7 @@ def _edit_service(uuid):
             sections=SECTIONS,
             app_profiles=APP_PROFILES,
             service=service,
-            loggedInTech=actor,
+            nav=build_console_nav("module:serviceid"),
             customers=load_customers_file(),
             selected_customer_id=service.get("customer_id"),
             selected_customer_uuid=service.get("customer_uuid"),
@@ -611,7 +616,7 @@ def _new_service():
             sections=SECTIONS,
             app_profiles=APP_PROFILES,
             default_service=normalize_service_record({}),
-            loggedInTech=actor,
+            nav=build_console_nav("module:serviceid"),
             customers=load_customers_file(),)
 
     form = request.form.to_dict()

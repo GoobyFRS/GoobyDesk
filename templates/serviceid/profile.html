@@ -1,82 +1,46 @@
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb, panel, status, tag %}
 {% from "serviceid/_macros.html" import display_field %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="Service Profile">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#284389">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta http-equiv="refresh" content="600">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}" defer></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>{{ service.get('service_name', 'Service') }} - GoobyDesk ServiceID</title>
-</head>
-<body>
-    <main class="container container--wide">
-        <div class="page-header">
-            <div>
-                <div class="profile-name">
-                    <h2 class="card-title">{{ service.get('service_name') or 'Unnamed Service' }}</h2>
-                    <span class="badge badge-secondary">Health: {{ service.get('service_status') | replace('_', ' ') | title }}</span>
-                    <span class="badge badge-info">Deployment: {{ service.get('provisioning_status') | replace('_', ' ') | title }}</span>
-                </div>
-                <p class="text-muted">{{ service.get('service_id') or service.get('uuid') or 'Unknown' }}</p>
-            </div>
-            <div class="page-header-actions">
-                <a href="{{ url_for('serviceid_module.edit_service', uuid=service.get('uuid')) }}" class="submit-btn warning-btn">Edit Service</a>
-                <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}" class="submit-btn secondary-btn">&larr; Back to Dashboard</a>
-            </div>
-        </div>
+{% block title %}{{ service.get('service_name', 'Service') }} - ServiceID{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="600">{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='main.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ breadcrumb("Services", url_for('serviceid_module.serviceid_dashboard')) }}
+<div class="console-title">
+    <h1>{{ service.get('service_name') or 'Unnamed Service' }}</h1>
+    <span class="record-meta">{{ service.get('service_id') or service.get('uuid') or 'Unknown' }}</span>
+    <a class="console-button" href="{{ url_for('serviceid_module.edit_service', uuid=service.get('uuid')) }}">Edit service</a>
+</div>
+<p>
+    {{ tag("Health: " ~ (service.get('service_status') | replace('_', ' ') | title), "muted") }}
+    {{ tag("Deployment: " ~ (service.get('provisioning_status') | replace('_', ' ') | title), "info") }}
+</p>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-messages">
-                {% for category, message in messages %}
-                    <div class="flash {{ category }}">{{ message }}</div>
+<div class="panel-grid">
+    {% for section in sections %}
+        {% call panel(section.title) %}
+            <dl class="preview-facts">
+            {% if section.key == 'application' %}
+                {% set profile_key = service.get('app_profile', {}).get('profile', 'none') %}
+                {% set profile = app_profiles.get(profile_key) %}
+                <div><dt>Application Profile</dt><dd>{{ profile.label if profile else profile_key }}</dd></div>
+                {% if profile %}
+                    {% set profile_values = service.get('app_profile', {}).get('fields', {}) %}
+                    {% for field in profile.fields %}
+                        {{ display_field(field, profile_values.get(field.key)) }}
+                    {% endfor %}
+                {% endif %}
+            {% else %}
+                {% for field in section.fields %}
+                    {% if field.key == 'customer_id' and service.get('customer_uuid') %}
+                        <div><dt>Customer ID</dt><dd><a href="{{ url_for('crm_module.customer_profile', uuid=service.get('customer_uuid')) }}">{{ service.get('customer_id') or '—' }}</a></dd></div>
+                    {% else %}
+                        {{ display_field(field, service.get(field.key)) }}
+                    {% endif %}
                 {% endfor %}
-                </div>
             {% endif %}
-        {% endwith %}
-
-        <div class="grid grid-2">
-            {% for section in sections %}
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">{{ section.title }}</h3></div>
-                    <div class="card-body ticket-details">
-                        {% if section.key == 'application' %}
-                            {% set profile_key = service.get('app_profile', {}).get('profile', 'none') %}
-                            {% set profile = app_profiles.get(profile_key) %}
-                            <p><strong>Application Profile:</strong> {{ profile.label if profile else profile_key }}</p>
-                            {% if profile %}
-                                {% set profile_values = service.get('app_profile', {}).get('fields', {}) %}
-                                {% for field in profile.fields %}
-                                    {{ display_field(field, profile_values.get(field.key)) }}
-                                {% endfor %}
-                            {% endif %}
-                        {% else %}
-                            {% for field in section.fields %}
-                                {% if field.key == 'customer_id' and service.get('customer_uuid') %}
-                                    <p><strong>Customer ID:</strong> <a href="{{ url_for('crm_module.customer_profile', uuid=service.get('customer_uuid')) }}">{{ service.get('customer_id') or '—' }}</a></p>
-                                {% else %}
-                                    {{ display_field(field, service.get(field.key)) }}
-                                {% endif %}
-                            {% endfor %}
-                        {% endif %}
-                    </div>
-                </div>
-            {% endfor %}
-        </div>
-
-        <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ loggedInTech }}</a> |
-            <br>
-            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> | <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> | <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> | <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> | <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> | <a href="{{ url_for('reports_module.reports_home') }}">Reports</a>
-        </p>
-    </main>
-</body>
-</html>
+            </dl>
+        {% endcall %}
+    {% endfor %}
+</div>
+{% endblock %}

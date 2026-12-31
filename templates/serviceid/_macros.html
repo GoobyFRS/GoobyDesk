@@ -15,7 +15,7 @@
 {% macro field_input(field, service, submitted_form={}, errors={}) -%}
     {%- set current_value = submitted_form.get(field.key, service.get(field.key, '') if service else '') -%}
     {%- set input_id = field.key -%}
-    <div class="serviceid-field">
+    <div class="serviceid-field form-field">
         <label for="{{ input_id }}">{{ field.label }}{% if field.required %} *{% endif %}</label>
         {% if field.kind == 'textarea' %}
             <textarea
@@ -82,33 +82,29 @@
 {%- endmacro %}
 
 {% macro display_field(field, value) -%}
-    {% if field.kind == 'secret' %}
-        <p><strong>{{ field.label }}:</strong>
-            {% if value %}
-                <span aria-label="Secret value is hidden">••••••••</span>
-                <button
-                    type="button"
-                    class="secondary-btn"
-                    data-copy-value="{{ value }}"
-                    aria-label="Copy {{ field.label }}"
-                >Copy</button>
-            {% else %}
-                —
-            {% endif %}
-        </p>
-    {% elif field.kind == 'bool' %}
-        <p><strong>{{ field.label }}:</strong> {{ 'Yes' if value else 'No' }}</p>
-    {% elif field.kind in ['tags', 'ports'] %}
-        <p><strong>{{ field.label }}:</strong> {{ value | join(', ') if value else '—' }}</p>
-    {% elif value in [none, ''] %}
-        <p><strong>{{ field.label }}:</strong> —</p>
-    {% elif field.kind in ['url', 'github_url'] and value is string and value.lower().startswith(('https://', 'http://')) %}
-        <p><strong>{{ field.label }}:</strong> <a href="{{ value }}" target="_blank" rel="noopener noreferrer">{{ value }}</a></p>
-    {% elif field.kind == 'enum' %}
-        <p><strong>{{ field.label }}:</strong>
-            {%- for choice, label in field.choices if choice == value %} {{ label }}{% else %} {{ value | replace('_', ' ') | title }}{% endfor -%}
-        </p>
-    {% else %}
-        <p><strong>{{ field.label }}:</strong> {{ value }}</p>
-    {% endif %}
+    <div><dt>{{ field.label }}</dt><dd>
+    {%- if field.kind == 'secret' -%}
+        {%- if value %}
+            <span aria-label="Secret value is hidden">••••••••</span>
+            <button
+                type="button"
+                class="console-button"
+                data-copy-value="{{ value }}"
+                aria-label="Copy {{ field.label }}"
+            >Copy</button>
+        {%- else %}—{% endif -%}
+    {%- elif field.kind == 'bool' -%}
+        {{ 'Yes' if value else 'No' }}
+    {%- elif field.kind in ['tags', 'ports'] -%}
+        {{ value | join(', ') if value else '—' }}
+    {%- elif value in [none, ''] -%}
+        —
+    {%- elif field.kind in ['url', 'github_url'] and value is string and value.lower().startswith(('https://', 'http://')) -%}
+        <a href="{{ value }}" target="_blank" rel="noopener noreferrer">{{ value }}</a>
+    {%- elif field.kind == 'enum' -%}
+        {%- for choice, label in field.choices if choice == value %}{{ label }}{% else %}{{ value | replace('_', ' ') | title }}{% endfor -%}
+    {%- else -%}
+        {{ value }}
+    {%- endif -%}
+    </dd></div>
 {%- endmacro %}
