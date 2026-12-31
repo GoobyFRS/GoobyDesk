@@ -6,7 +6,10 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from flask import render_template_string, session as flask_session
+
 from app import app
+from local_handlers.console_nav import build_console_nav
 from tests.session_accounts import trust_session_roles
 from local_handlers.record_views import build_change_stages, build_ticket_row
 
@@ -122,6 +125,52 @@ class ConsoleLayoutTests(unittest.TestCase):
     def test_empty_change_list_has_no_preview(self) -> None:
         self._write(self.changes_path, [])
         self.assertNotIn('id="change-preview"', self._get("/changes/"))
+
+    def test_refresh_tag_only_on_list_pages(self) -> None:
+        refresh = 'http-equiv="refresh"'
+        self.assertIn(refresh, self._get("/itsm/queue/support"))
+        self.assertIn(refresh, self._get("/changes/"))
+
+    def test_hr_only_user_sees_no_ticket_or_change_menu(self) -> None:
+        nav = self._build_nav("module:hr", ["hr_technician"])
+        self.assertEqual((nav.tickets, nav.changes), ([], []))
+        self.assertEqual(nav.home_url, "/hr/")
+        self.assertEqual([link.label for link in nav.modules], ["HR", "Reports"])
+
+    @staticmethod
+    def _build_nav(active: str, roles: list[str]):
+        with app.test_request_context("/"):
+            flask_session["technician"] = "alice"
+            flask_session["roles"] = roles
+            return build_console_nav(active)
+
+    def test_active_module_link_is_marked_once(self) -> None:
+        nav = self._build_nav("module:crm", ["itsm_technician"])
+        active = [link.label for link in nav.modules if link.is_active]
+        self.assertEqual(active, ["CRM"])
+        self.assertFalse(any(link.is_active for link in nav.tickets + nav.changes))
+
+    def test_profile_key_highlights_nothing(self) -> None:
+        nav = self._build_nav("profile", ["itsm_technician"])
+        everything = nav.tickets + nav.changes + nav.modules
+        self.assertFalse(any(link.is_active for link in everything))
+
+    def test_flash_message_renders_once_on_console_pages(self) -> None:
+        with self.client.session_transaction() as session:
+            session["_flashes"] = [("success", "Saved it")]
+        self.assertEqual(self._get("/itsm/queue/support").count("Saved it"), 1)
+
+    def test_shared_macros_escape_and_fill_blanks(self) -> None:
+        with app.test_request_context("/"):
+            body = render_template_string(
+                '{% from "console/_macros.html" import facts, note_list %}'
+                '{{ facts([("A", "<i>x</i>"), ("B", "")]) }}'
+                '{{ note_list([{"created_by": "bo", "date": "d", "note": "n"}, "plain"]) }}'
+            )
+        self.assertIn("&lt;i&gt;x&lt;/i&gt;", body)
+        self.assertIn("&mdash;", body)
+        self.assertIn("bo &middot; d", body)
+        self.assertIn("plain", body)
 
 
 class RecordViewTests(unittest.TestCase):

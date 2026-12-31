@@ -192,7 +192,7 @@ async function submitEmployeeNote(employeeUuid) {
  * Auto-hides dismissible .alert banners a few seconds after they appear.
  */
 setTimeout(function() {
-    let alerts = document.querySelectorAll(".alert");
+    let alerts = document.querySelectorAll(".container .alert");
     alerts.forEach(alert => alert.style.display = "none");
 }, 5000);  // Hides after 5 seconds
 
