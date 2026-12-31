@@ -1,3 +1,5 @@
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb, note_list, panel, stat_strip, status, tag %}
 {% macro format_label(value) -%}
     {%- set raw = value | replace('_', ' ') | replace('-', ' ') | trim -%}
     {%- set upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' -%}
@@ -40,7 +42,7 @@
 {% macro render_value(value) -%}
     {% if value is mapping %}
         {% if value %}
-            <dl class="profile-nested-list">
+            <dl class="field-list field-list--nested">
                 {% for key, nested_value in value.items() %}
                     <dt>{{ format_label(key) }}</dt>
                     <dd>{{ render_value(nested_value) }}</dd>
@@ -51,7 +53,7 @@
         {% endif %}
     {% elif value is sequence and value is not string %}
         {% if value %}
-            <ul class="profile-value-list">
+            <ul class="value-list">
                 {% for item in value %}
                     <li>{{ render_value(item) }}</li>
                 {% endfor %}
@@ -72,153 +74,67 @@
     {% endif %}
 {%- endmacro %}
 
-{% macro render_section(title, fields, full_width=False) -%}
-    <div class="card profile-card{% if full_width %} profile-card--full{% endif %}">
-        <div class="card-header"><h3 class="card-title">{{ title }}</h3></div>
-        <div class="card-body ticket-details">
-            {% if fields %}
-                <dl class="profile-field-list">
-                    {% for field in fields %}
-                        <dt>{{ field.label }}</dt>
-                        <dd>{{ render_value(field.value) }}</dd>
-                    {% endfor %}
-                </dl>
-            {% else %}
-                <p class="text-muted text-muted--flush">No data available.</p>
-            {% endif %}
-        </div>
-    </div>
+{% macro render_section(title, fields) -%}
+    {% call panel(title) %}
+        {% if fields %}
+            <dl class="field-list">
+                {% for field in fields %}
+                    <dt>{{ field.label }}</dt>
+                    <dd>{{ render_value(field.value) }}</dd>
+                {% endfor %}
+            </dl>
+        {% else %}
+            <p class="text-muted">No data available.</p>
+        {% endif %}
+    {% endcall %}
 {%- endmacro %}
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="Employee HR Profile">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#284389">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta http-equiv="refresh" content="600">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>
-        {% if employee %}
-            {{ employee.get('preferred_name') or employee.get('first_name', 'Unknown') }} {{ employee.get('last_name', '') }} - GoobyDesk HR
-        {% else %}
-            Employee HR Profile - GoobyDesk
-        {% endif %}
-    </title>
-</head>
-<body>
-    <main class="container container--wide">
-        <div class="page-header">
-            <div>
-                <div class="profile-name">
-                    <h2 class="card-title">
-                        {% if employee %}
-                            {{ employee.get('preferred_name') or employee.get('first_name', 'Unknown') }} {{ employee.get('last_name', '') }}
-                        {% else %}
-                            Employee Profile
-                        {% endif %}
-                    </h2>
-                    {% if employee and employee.get('employment', {}).get('status') == 'active' %}
-                        <span class="badge badge-success">Active</span>
-                    {% elif employee and employee.get('employment', {}).get('status') %}
-                        <span class="badge badge-secondary">{{ employee.get('employment', {}).get('status') | capitalize }}</span>
-                    {% endif %}
-                    {% if login and login.is_locked %}
-                        <span class="badge badge-danger">Locked</span>
-                    {% endif %}
-                </div>
-                {% if employee %}
-                    <p class="text-muted">{{ employee.get('employee_id', employee.get('uuid', '')) }}</p>
-                {% endif %}
-            </div>
-            <div class="page-header-actions">
-                {% if employee %}
-                    <a href="{{ url_for('hr_module.edit_employee', uuid=employee.get('uuid')) }}" class="submit-btn warning-btn">Edit Employee</a>
-                {% endif %}
-                <a href="{{ url_for('hr_module.hr_dashboard') }}" class="submit-btn secondary-btn">&larr; Back to Dashboard</a>
-            </div>
-        </div>
+{% block title %}{% if employee %}{{ employee.get('preferred_name') or employee.get('first_name', 'Unknown') }} {{ employee.get('last_name', '') }} - HR{% else %}Employee HR Profile{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='main.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ breadcrumb("Employees", url_for('hr_module.hr_dashboard')) }}
+<div class="console-title">
+    <h1>{% if employee %}{{ employee.get('preferred_name') or employee.get('first_name', 'Unknown') }} {{ employee.get('last_name', '') }}{% else %}Employee Profile{% endif %}</h1>
+    {% if employee %}
+    <span class="record-meta">{{ employee.get('employee_id', employee.get('uuid', '')) }}</span>
+    <a class="console-button" href="{{ url_for('hr_module.edit_employee', uuid=employee.get('uuid')) }}">Edit employee</a>
+    {% endif %}
+</div>
+<p>
+    {% if employee and employee.get('employment', {}).get('status') == 'active' %}
+        {{ status("Active", "success") }}
+    {% elif employee and employee.get('employment', {}).get('status') %}
+        {{ status(employee.get('employment', {}).get('status') | capitalize, "muted") }}
+    {% endif %}
+    {% if login and login.is_locked %}{{ tag("Locked", "danger") }}{% endif %}
+</p>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-messages">
-                {% for category, msg in messages %}
-                    <div class="flash {{ category }}">{{ msg }}</div>
-                {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
+{% if employee %}
+    {% if reset_password %}
+        {% call panel("One-time Password") %}
+            <p><strong>Temporary Password:</strong> {{ reset_password }}</p>
+            <p class="text-muted">Copy this password now. It will not be shown again.</p>
+        {% endcall %}
+    {% endif %}
 
-        {% if employee %}
-            {% if reset_password %}
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">One-time Password</h3></div>
-                    <div class="card-body ticket-details">
-                        <p><strong>Temporary Password:</strong> {{ reset_password }}</p>
-                        <p class="text-muted text-muted--flush">Copy this password now. It will not be shown again.</p>
-                    </div>
-                </div>
-            {% endif %}
+    {% set roles = session.get('roles', []) %}
+    {% set address = employee.get('address', {}) %}
+    {% set contact_preferences = employee.get('contact_preferences', {}) %}
+    {% set employment = employee.get('employment', {}) %}
+    {% set emergency_contact = employee.get('emergency_contact', {}) %}
+    {% set audit = employee.get('audit', {}) %}
+    {% set minecraft = employee.get('minecraft', {}) %}
+    {% set discord = employee.get('discord', {}) %}
 
-            {% set roles = session.get('roles', []) %}
-            {% set address = employee.get('address', {}) %}
-            {% set contact_preferences = employee.get('contact_preferences', {}) %}
-            {% set employment = employee.get('employment', {}) %}
-            {% set emergency_contact = employee.get('emergency_contact', {}) %}
-            {% set audit = employee.get('audit', {}) %}
-            {% set minecraft = employee.get('minecraft', {}) %}
-            {% set discord = employee.get('discord', {}) %}
+    {{ stat_strip([
+        ("Employee ID", employee.get('employee_id', '—')),
+        ("Current Status", employment.get('status', '—') | capitalize),
+        ("Tenure", employee_tenure or '—'),
+    ]) }}
 
-            <div class="stats-grid">
-                <div class="stat-card">
-                    <div class="stat-card-title">Employee ID</div>
-                    <div class="stat-card-value stat-card-value--compact">{{ employee.get('employee_id', '—') }}</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-card-title">Current Status</div>
-                    <div class="stat-card-value stat-card-value--compact">{{ employment.get('status', '—') | capitalize }}</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-card-title">Tenure</div>
-                    <div class="stat-card-value stat-card-value--compact">{{ employee_tenure or '—' }}</div>
-                </div>
-            </div>
-
-            <h3 class="section-title">Employee Record</h3>
-            <div class="grid grid-2 profile-sections">
-                {{ render_section('Employee Overview', [
-                    {'label': 'Preferred Name', 'value': employee.get('preferred_name') or employee.get('first_name')},
-                    {'label': 'Employee ID', 'value': employee.get('employee_id')},
-                    {'label': 'Title', 'value': employment.get('title')},
-                    {'label': 'Tenure', 'value': employee_tenure},
-                ]) }}
-
-                {% if 'admin' in roles %}
-                    {{ render_section('Access Security', [
-                        {'label': 'Account Status', 'value': ('Locked' if login.is_locked else 'Open') if login else 'No login'},
-                        {'label': 'Username', 'value': login.username if login else None},
-                        {'label': 'Role', 'value': login.roles | join(', ') if login else None},
-                        {'label': 'Assignment Queue', 'value': employment.get('assignment_queue')},
-                        {'label': 'Login Enabled', 'value': login.is_enabled if login else False},
-                    ]) }}
-                {% else %}
-                    <div class="card profile-card">
-                        <div class="card-header"><h3 class="card-title">Access and Security</h3></div>
-                        <div class="card-body ticket-details">
-                            <p class="text-muted text-muted--flush">Restricted to administrators.</p>
-                        </div>
-                    </div>
-                {% endif %}
-
-                {{ render_section('Contact Details', [
+    <div class="record-layout">
+        <div class="record-column">
+            {{ render_section('Contact Details', [
                     {'label': 'Full Name', 'value': (employee.get('preferred_name') or employee.get('first_name', '')) ~ ' ' ~ employee.get('last_name', '')},
                     {'label': 'Email', 'value': employee.get('email')},
                     {'label': 'Phone Number', 'value': employee.get('phone')},
@@ -234,7 +150,7 @@
                     {'label': 'Discord Username', 'value': discord.get('username')},
                 ]) }}
 
-                {{ render_section('Employment Details', [
+            {{ render_section('Employment Details', [
                     {'label': 'Employment Status', 'value': employment.get('status')},
                     {'label': 'Employment Type', 'value': employment.get('employment_type')},
                     {'label': 'Work Authorization', 'value': employee.get('work_authorization')},
@@ -246,7 +162,7 @@
                     {'label': 'Reports To', 'value': employment.get('reports_to')},
                 ]) }}
 
-                {{ render_section('Compensation', [
+            {{ render_section('Compensation', [
                     {'label': 'Compensation Type', 'value': employment.get('compensation_type')},
                     {'label': 'Pay Frequency', 'value': employment.get('pay_frequency')},
                     {'label': 'Hourly Rate', 'value': employment.get('hourly_rate')},
@@ -257,111 +173,115 @@
                     {'label': 'Direct Deposit Info', 'value': employment.get('direct_deposit_info')},
                 ]) }}
 
-                {{ render_section('Leave and Benefits', [
+            {{ render_section('Leave and Benefits', [
                     {'label': 'PTO Hours Available', 'value': employment.get('pto_available_hours')},
                     {'label': 'PTO Hours Used', 'value': employment.get('pto_used_hours')},
                 ]) }}
 
-                {{ render_section('Emergency Contact', [
+            {{ render_section('Emergency Contact', [
                     {'label': 'Full Name', 'value': emergency_contact.get('name')},
                     {'label': 'Phone', 'value': emergency_contact.get('phone')},
                     {'label': 'Relation', 'value': emergency_contact.get('relationship')},
                 ]) }}
 
-                {{ render_section('Qualifications', [
+            {{ render_section('Qualifications', [
                     {'label': 'Certifications', 'value': employee.get('certifications', [])},
                     {'label': 'Skills', 'value': employee.get('skills', [])},
                 ]) }}
 
-                {{ render_section('Record Audit', [
+            {% if 'hr_technician' in roles or 'admin' in roles %}
+                {% call panel("Add Note") %}
+                    <div class="console-form">
+                        <label for="employee_note_content">Note</label>
+                        <textarea id="employee_note_content" rows="4" placeholder="Add a note..."></textarea>
+                        <div class="form-actions record-actions">
+                            <button type="button" class="console-button console-button--primary" onclick="submitEmployeeNote('{{ employee.uuid }}')">Add Note</button>
+                        </div>
+                    </div>
+                {% endcall %}
+
+                {% call panel("Employee Profile Notes") %}
+                    {% if employee.get('hr_worknotes') %}
+                        {{ note_list(employee.hr_worknotes) }}
+                    {% else %}
+                        <p class="text-muted">No notes on file.</p>
+                    {% endif %}
+                {% endcall %}
+            {% else %}
+                {% call panel("Notes") %}
+                    <p class="text-muted">HR notes are restricted to HR staff and administrators.</p>
+                {% endcall %}
+            {% endif %}
+        </div>
+
+        <aside class="record-column" aria-label="Employee details">
+            {{ render_section('Employee Overview', [
+                    {'label': 'Preferred Name', 'value': employee.get('preferred_name') or employee.get('first_name')},
+                    {'label': 'Employee ID', 'value': employee.get('employee_id')},
+                    {'label': 'Title', 'value': employment.get('title')},
+                    {'label': 'Tenure', 'value': employee_tenure},
+                ]) }}
+
+            {% if 'admin' in roles %}
+                {{ render_section('Access Security', [
+                        {'label': 'Account Status', 'value': ('Locked' if login.is_locked else 'Open') if login else 'No login'},
+                        {'label': 'Username', 'value': login.username if login else None},
+                        {'label': 'Role', 'value': login.roles | join(', ') if login else None},
+                        {'label': 'Assignment Queue', 'value': employment.get('assignment_queue')},
+                        {'label': 'Login Enabled', 'value': login.is_enabled if login else False},
+                    ]) }}
+            {% else %}
+                {% call panel("Access and Security") %}
+                    <p class="text-muted">Restricted to administrators.</p>
+                {% endcall %}
+            {% endif %}
+
+            {% if can_create_login %}
+                {% call panel("Create Login") %}
+                    <form method="post" action="{{ url_for('hr_module.create_employee_login', uuid=employee.get('uuid')) }}" class="console-form">
+                        <div class="form-field">
+                            <label for="login_username">Login Username</label>
+                            <input type="text" id="login_username" name="auth_username" minlength="3" maxlength="32" placeholder="Defaults to Employee ID">
+                        </div>
+                        <div class="form-field">
+                            <label for="login_role">Access Role</label>
+                            <select id="login_role" name="role">
+                                {% for role, label in role_labels.items() %}
+                                <option value="{{ role }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-actions record-actions">
+                            <button type="submit" class="console-button console-button--primary">Create Login</button>
+                        </div>
+                    </form>
+                {% endcall %}
+            {% endif %}
+
+            {% if can_reset_password %}
+                {% call panel("Access Actions") %}
+                    <form method="post" action="{{ url_for('hr_module.reset_employee_password', uuid=employee.get('uuid')) }}" class="console-form">
+                        <div class="form-actions record-actions">
+                            <button type="submit" class="console-button">Reset Password</button>
+                            {% if 'admin' in roles %}
+                                <a href="{{ url_for('tech_profiles.view_profile', uuid=employee.get('uuid')) }}" class="console-button">Login Profile &amp; API Keys</a>
+                            {% endif %}
+                        </div>
+                    </form>
+                {% endcall %}
+            {% endif %}
+
+            {{ render_section('Record Audit', [
                     {'label': 'Creation Source', 'value': audit.get('creation_source')},
                     {'label': 'Created Timestamp', 'value': employee.get('created')},
                     {'label': 'Last Modified Timestamp', 'value': audit.get('last_modified') or employee.get('updated')},
                     {'label': 'Last Modified By', 'value': audit.get('last_modified_by')},
-                ], true) }}
-
-            </div>
-
-            <div class="profile-extras">
-                {% if can_create_login %}
-                    <div class="card">
-                        <div class="card-header"><h3 class="card-title">Create Login</h3></div>
-                        <div class="card-body">
-                            <form method="post" action="{{ url_for('hr_module.create_employee_login', uuid=employee.get('uuid')) }}">
-                                <label for="login_username">Login Username</label>
-                                <input type="text" id="login_username" name="auth_username" minlength="3" maxlength="32" placeholder="Defaults to Employee ID">
-                                <label for="login_role">Access Role</label>
-                                <select id="login_role" name="role">
-                                    {% for role, label in role_labels.items() %}
-                                    <option value="{{ role }}">{{ label }}</option>
-                                    {% endfor %}
-                                </select>
-                                <button type="submit" class="submit-btn">Create Login</button>
-                            </form>
-                        </div>
-                    </div>
-                {% endif %}
-
-                {% if can_reset_password %}
-                    <div class="card">
-                        <div class="card-header"><h3 class="card-title">Access Actions</h3></div>
-                        <div class="card-body">
-                            <form method="post" action="{{ url_for('hr_module.reset_employee_password', uuid=employee.get('uuid')) }}">
-                                <button type="submit" class="submit-btn">Reset Password</button>
-                            </form>
-                            {% if 'admin' in roles %}
-                                <a href="{{ url_for('tech_profiles.view_profile', uuid=employee.get('uuid')) }}" class="submit-btn secondary-btn">Login Profile &amp; API Keys</a>
-                            {% endif %}
-                        </div>
-                    </div>
-                {% endif %}
-
-                {% if 'hr_technician' in roles or 'admin' in roles %}
-                    <div class="card">
-                        <div class="card-header"><h3 class="card-title">Add Note</h3></div>
-                        <div class="card-body ticket-details">
-                            <textarea id="employee_note_content" placeholder="Add a note..."></textarea>
-                            <button type="button" class="submit-btn" onclick="submitEmployeeNote('{{ employee.uuid }}')">Add Note</button>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header"><h3 class="card-title">Employee Profile Notes</h3></div>
-                        <div class="card-body ticket-details">
-                            {% if employee.get('hr_worknotes') %}
-                                <ul class="notes-list">
-                                    {% for note in employee.hr_worknotes %}
-                                        <li>
-                                            <div class="note-meta">{{ note.get('created_by', 'Unknown') }} &middot; {{ note.get('date', '') }}</div>
-                                            {{ note.get('note', '') }}
-                                        </li>
-                                    {% endfor %}
-                                </ul>
-                            {% else %}
-                                <p class="text-muted text-muted--flush">No notes on file.</p>
-                            {% endif %}
-                        </div>
-                    </div>
-                {% else %}
-                    <div class="card">
-                        <div class="card-body">
-                            <p class="text-muted">HR notes are restricted to HR staff and administrators.</p>
-                        </div>
-                    </div>
-                {% endif %}
-            </div>
-        {% else %}
-            <div class="card">
-                <div class="card-body">
-                    <p>No employee data available.</p>
-                </div>
-            </div>
-        {% endif %}
-
-        <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ loggedInTech }}</a> |
-            <br>
-            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> | <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> | <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> | <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> | <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> | <a href="{{ url_for('reports_module.reports_home') }}">Reports</a>
-        </p>
-    </main>
-</body>
-</html>
+                ]) }}
+        </aside>
+    </div>
+{% else %}
+    {% call panel("Employee Profile") %}
+        <p>No employee data available.</p>
+    {% endcall %}
+{% endif %}
+{% endblock %}

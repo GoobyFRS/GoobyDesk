@@ -1,43 +1,23 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="Create or edit an employee record">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#284389">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta http-equiv="refresh" content="600">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>{% if employee %}Edit Employee{% else %}Create New Employee{% endif %} - GoobyDesk</title>
-</head>
-<body>
-    <main class="container container--wide">
-        <div class="page-header">
-            <div>
-                <div class="profile-name">
-                    <h2 class="card-title">{% if employee %}Edit Employee{% else %}New Employee{% endif %}</h2>
-                    {% if employee and employee.get('employment', {}).get('status') %}
-                        <span class="badge badge-secondary">{{ employee.get('employment', {}).get('status') | capitalize }}</span>
-                    {% elif not employee %}
-                        <span class="badge badge-info">Draft</span>
-                    {% endif %}
-                </div>
-                <p class="text-muted">Fields marked with * are required.</p>
-            </div>
-            <div class="page-header-actions">
-                {% if employee %}
-                    <a href="{{ url_for('hr_module.employee_profile', uuid=employee.get('uuid')) }}" class="submit-btn secondary-btn">View Profile</a>
-                {% else %}
-                    <a href="{{ url_for('hr_module.hr_dashboard') }}" class="submit-btn secondary-btn">&larr; Back to Dashboard</a>
-                {% endif %}
-            </div>
-        </div>
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb, status, tag %}
+{% block title %}{% if employee %}Edit Employee{% else %}New Employee{% endif %}{% endblock %}
+{% block content %}
+{% if employee %}
+{{ breadcrumb("Employee", url_for('hr_module.employee_profile', uuid=employee.get('uuid'))) }}
+{% else %}
+{{ breadcrumb("Employees", url_for('hr_module.hr_dashboard')) }}
+{% endif %}
+<div class="console-title">
+    <h1>{% if employee %}Edit Employee{% else %}New Employee{% endif %}</h1>
+</div>
+<p>
+    {% if employee and employee.get('employment', {}).get('status') %}
+        {{ status(employee.get('employment', {}).get('status') | capitalize, "muted") }}
+    {% elif not employee %}
+        {{ tag("Draft", "info") }}
+    {% endif %}
+</p>
+<p class="text-muted">Fields marked with * are required.</p>
 
         {% set address = employee.get('address', {}) if employee else {} %}
         {% set employment = employee.get('employment', {}) if employee else {} %}
@@ -50,12 +30,12 @@
             <div class="alert alert--danger" role="alert">{{ error }}</div>
         {% endif %}
 
-        <form method="POST" action="{% if employee %}{{ url_for('hr_module.edit_employee', uuid=employee.get('uuid')) }}{% else %}{{ url_for('hr_module.new_employee') }}{% endif %}">
-            <div class="grid grid-2 profile-sections">
-                <div class="card profile-card">
-                    <div class="card-header"><h3 class="card-title">Employee Overview</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+        <form method="POST" action="{% if employee %}{{ url_for('hr_module.edit_employee', uuid=employee.get('uuid')) }}{% else %}{{ url_for('hr_module.new_employee') }}{% endif %}" class="console-form">
+            <div class="panel-grid">
+                <div class="panel">
+<h2 class="panel-title">Employee Overview</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             <div>
                                 <label for="first_name">First Name *</label>
                                 <input type="text" id="first_name" name="first_name" value="{{ employee.get('first_name', '') if employee else '' }}" required>
@@ -66,7 +46,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="preferred_name">Preferred Name</label>
                                 <input type="text" id="preferred_name" name="preferred_name" value="{{ employee.get('preferred_name', '') if employee else '' }}" placeholder="Defaults to First Name">
@@ -77,7 +57,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="department">Department</label>
                                 <input type="text" id="department" name="department" value="{{ employment.get('department', '') }}" placeholder="Support">
@@ -90,10 +70,10 @@
                     </div>
                 </div>
 
-                <div class="card profile-card">
-                    <div class="card-header"><h3 class="card-title">Contact Details</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+                <div class="panel">
+<h2 class="panel-title">Contact Details</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             <div>
                                 <label for="email">Email *</label>
                                 <input type="email" id="email" name="email" value="{{ employee.get('email', '') if employee else '' }}" required>
@@ -104,7 +84,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="street">Street Address</label>
                                 <input type="text" id="street" name="street" value="{{ address.get('street', '') }}" placeholder="123 Main St">
@@ -115,7 +95,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="city">City</label>
                                 <input type="text" id="city" name="city" value="{{ address.get('city', '') }}">
@@ -126,7 +106,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="postal_code">Zip / Postal Code</label>
                                 <input type="text" id="postal_code" name="postal_code" value="{{ address.get('postal_code', '') }}">
@@ -137,7 +117,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="timezone">Timezone</label>
                                 <select id="timezone" name="timezone">
@@ -164,7 +144,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="minecraft_username">Minecraft Username</label>
                                 <input type="text" id="minecraft_username" name="minecraft_username" value="{{ minecraft.get('username', '') if employee else '' }}" placeholder="UserMC123">
@@ -177,10 +157,10 @@
                     </div>
                 </div>
 
-                <div class="card profile-card">
-                    <div class="card-header"><h3 class="card-title">Employment Details</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+                <div class="panel">
+<h2 class="panel-title">Employment Details</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             <div>
                                 <label for="status">Employment Status</label>
                                 <select id="status" name="status" {% if not can_manage %}disabled aria-describedby="status_help"{% endif %}>
@@ -206,7 +186,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="work_authorization">Work Authorization</label>
                                 <select id="work_authorization" name="work_authorization">
@@ -223,7 +203,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="hire_date">Hire Date</label>
                                 {% if not employee %}
@@ -242,7 +222,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="pto_available_hours">PTO Hours Available</label>
                                 <input type="number" min="0" step="0.1" id="pto_available_hours" name="pto_available_hours" value="{{ employment.get('pto_available_hours', 0) }}">
@@ -255,10 +235,10 @@
                     </div>
                 </div>
 
-                <div class="card profile-card">
-                    <div class="card-header"><h3 class="card-title">Compensation</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+                <div class="panel">
+<h2 class="panel-title">Compensation</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             <div>
                                 <label for="compensation_type">Compensation Type</label>
                                 <select id="compensation_type" name="compensation_type">
@@ -276,7 +256,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="hourly_rate">Hourly Rate</label>
                                 <input type="number" step="0.01" id="hourly_rate" name="hourly_rate" value="{{ employment.get('hourly_rate', '') }}" placeholder="$25.00">
@@ -287,7 +267,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="bonus_rate">Bonus Rate</label>
                                 <input type="text" id="bonus_rate" name="bonus_rate" value="{{ employment.get('bonus_rate', '') }}" placeholder="10%">
@@ -298,7 +278,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label class="checkbox-label">
                                     <input type="checkbox" id="salary_exempt" name="salary_exempt" {% if not employee or employment.get('salary_exempt', true) %}checked{% endif %}>
@@ -315,10 +295,10 @@
                     </div>
                 </div>
 
-                <div class="card profile-card">
-                    <div class="card-header"><h3 class="card-title">Access Security</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+                <div class="panel">
+<h2 class="panel-title">Access Security</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             <div>
                                 <label for="role">Access Role</label>
                                 <select id="role" name="role" {% if role_locked or has_no_login %}disabled aria-describedby="role_help"{% endif %}>
@@ -344,7 +324,7 @@
                         </div>
 
                         {% if not employee %}
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="auth_username">Login Username</label>
                                 <input type="text" id="auth_username" name="auth_username" placeholder="Defaults to Employee ID">
@@ -362,10 +342,10 @@
                     </div>
                 </div>
 
-                <div class="card profile-card">
-                    <div class="card-header"><h3 class="card-title">Emergency Contact</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+                <div class="panel">
+<h2 class="panel-title">Emergency Contact</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             <div>
                                 <label for="emergency_contact_name">Full Name</label>
                                 <input type="text" id="emergency_contact_name" name="emergency_contact_name" value="{{ emergency_contact.get('name', '') if employee else '' }}">
@@ -376,7 +356,7 @@
                             </div>
                         </div>
 
-                        <div class="form-row">
+                        <div class="form-grid">
                             <div>
                                 <label for="emergency_contact_phone">Phone</label>
                                 <input type="text" id="emergency_contact_phone" name="emergency_contact_phone" value="{{ emergency_contact.get('phone', '') if employee else '' }}">
@@ -386,10 +366,10 @@
                     </div>
                 </div>
             </div>
-            <section class="card card--spaced">
-                <div class="card-header"><h3 class="card-title">Notes</h3></div>
-                <div class="card-body">
-                    <div class="form-row">
+            <section class="panel">
+<h2 class="panel-title">Notes</h2>
+<div class="panel-body">
+                    <div class="form-grid">
                         <div>
                             <label for="hr_worknotes">Initial Note</label>
                             <textarea id="hr_worknotes" name="hr_worknotes" placeholder="Add a note..."></textarea>
@@ -399,14 +379,12 @@
             </section>
 
             <div class="form-actions record-actions">
-                <button type="submit" class="submit-btn record-action">{% if employee %}Save Changes{% else %}Create Employee{% endif %}</button>
+                <button type="submit" class="console-button console-button--primary record-action">{% if employee %}Save Changes{% else %}Create Employee{% endif %}</button>
                 {% if employee and can_manage %}
-                <button type="submit" class="submit-btn danger-btn record-action" formaction="{{ url_for('hr_module.delete_employee', uuid=employee.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this employee record? This cannot be undone.');">Delete Record</button>
+                <button type="submit" class="console-button console-button--danger record-action" formaction="{{ url_for('hr_module.delete_employee', uuid=employee.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this employee record? This cannot be undone.');">Delete Record</button>
                 {% endif %}
-                <button type="submit" class="secondary-btn record-action" form="employee-cancel-form" formnovalidate>Cancel</button>
+                <button type="submit" class="console-button record-action" form="employee-cancel-form" formnovalidate>Cancel</button>
             </div>
         </form>
         <form id="employee-cancel-form" method="get" action="{% if employee %}{{ url_for('hr_module.employee_profile', uuid=employee.get('uuid')) }}{% else %}{{ url_for('hr_module.hr_dashboard') }}{% endif %}"></form>
-    </main>
-</body>
-</html>
+{% endblock %}

@@ -9,6 +9,7 @@ import io
 import json
 from datetime import datetime, timedelta
 
+from local_handlers.console_nav import build_console_nav
 from flask import (
     Blueprint,
     Response,
@@ -222,7 +223,7 @@ def _render_employee_form(employee: dict | None = None, error: str | None = None
         role_locked=not set(current_roles) <= assignable_roles,
         can_manage=can_manage,
         login_username=auth_record.get("tech_username") if auth_record else None,
-        loggedInTech=resolve_preferred_name(session.get("technician")),
+        nav=build_console_nav("module:hr"),
     )
 
 def _render_employee_profile(employee: dict, reset_password: str | None = None):
@@ -240,7 +241,7 @@ def _render_employee_profile(employee: dict, reset_password: str | None = None):
         can_create_login=auth_record is None and can_manage,
         role_labels={
             role: label for role, label in ACCESS_ROLE_LABELS.items() if role in _get_assignable_roles()},
-        loggedInTech=resolve_preferred_name(session.get("technician")),
+        nav=build_console_nav("module:hr"),
     )
 
 def _build_employee_record(form: dict, employees: list[dict]) -> tuple[dict, str]:
@@ -560,7 +561,7 @@ def hr_dashboard():
         "hr/hr_dashboard.html",
         employees=displayed_employees,
         stats=stats,
-        loggedInTech=resolve_preferred_name(session.get("technician")),
+        nav=build_console_nav("module:hr"),
         show_all=show_all,)
 
 # View Employee Details Route

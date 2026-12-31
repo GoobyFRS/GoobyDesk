@@ -753,3 +753,32 @@
 .nested-record .nested-record {
     margin-left: 16px;
 }
+
+.field-list {
+    display: grid;
+    grid-template-columns: minmax(120px, 40%) minmax(0, 1fr);
+    gap: 7px 12px;
+    margin: 0;
+}
+
+.field-list dt {
+    color: var(--muted);
+}
+
+.field-list dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.field-list--nested {
+    grid-template-columns: minmax(80px, 40%) minmax(0, 1fr);
+}
+
+.value-list {
+    margin: 0;
+    padding-left: 18px;
+}
+
+.panel-grid + .panel {
+    margin-top: 20px;
+}
