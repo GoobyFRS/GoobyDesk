@@ -1,5 +1,5 @@
 {% extends "console/base.html" %}
-{% from "console/_macros.html" import breadcrumb, panel, status, tag %}
+{% from "console/_macros.html" import breadcrumb, panel, tag %}
 {% from "serviceid/_macros.html" import display_field %}
 {% block title %}{{ service.get('service_name', 'Service') }} - ServiceID{% endblock %}
 {% block refresh %}<meta http-equiv="refresh" content="600">{% endblock %}
@@ -12,8 +12,8 @@
     <a class="console-button" href="{{ url_for('serviceid_module.edit_service', uuid=service.get('uuid')) }}">Edit service</a>
 </div>
 <p>
-    {{ tag("Health: " ~ (service.get('service_status') | replace('_', ' ') | title), "muted") }}
-    {{ tag("Deployment: " ~ (service.get('provisioning_status') | replace('_', ' ') | title), "info") }}
+    {{ tag("Health: " ~ row.health_label, row.health_tone) }}
+    {{ tag("Deployment: " ~ row.provisioning_label, row.provisioning_tone) }}
 </p>
 
 <div class="panel-grid">

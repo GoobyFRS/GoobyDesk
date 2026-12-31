@@ -8,12 +8,12 @@ import uuid
 from datetime import datetime
 from functools import wraps
 
-from local_handlers.console_nav import build_console_nav
 from flask import Blueprint, render_template, request, redirect, url_for, session, Response, flash
 from markupsafe import escape
 from local_handlers.request_transaction import request_transaction
 from local_handlers.utils import pseudonymize_actor, resolve_preferred_name
 from local_handlers.auth_decorators import role_required, ROLE_ITSM_TECH
+from local_handlers.console_nav import build_console_nav
 from local_handlers.crm_helpers import build_customer_record
 from local_handlers.customer_service_links import (
     get_crm_store,

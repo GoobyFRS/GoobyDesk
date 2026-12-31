@@ -52,7 +52,6 @@
 {% set address = customer.get('address', {}) %}
 {% set created_date = customer.get('created')[:10] if customer.get('created') else '—' %}
 {% block title %}{{ display_name }} - CRM{% endblock %}
-{% block refresh %}<meta http-equiv="refresh" content="600">{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='main.js') }}" defer></script>{% endblock %}
 {% block content %}
 {{ breadcrumb("Customers", url_for('crm_module.crm_dashboard')) }}

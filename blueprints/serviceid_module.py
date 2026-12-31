@@ -5,8 +5,6 @@ import logging
 import uuid
 from datetime import datetime
 
-from local_handlers.console_nav import build_console_nav
-from local_handlers.record_views import build_service_row
 from flask import (
     Blueprint,
     flash,
@@ -18,6 +16,7 @@ from flask import (
 )
 
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
+from local_handlers.console_nav import build_console_nav
 from local_handlers.customer_service_links import (
     get_linked_stores,
     get_serviceid_store,
@@ -26,6 +25,7 @@ from local_handlers.customer_service_links import (
     resolve_customer_uuid_from_id,
     sync_customer_service_links,
 )
+from local_handlers.record_views import build_service_row
 from local_handlers.request_transaction import request_transaction
 from local_handlers.serviceid_schema import (
     APP_PROFILES,
@@ -455,6 +455,7 @@ def service_profile(uuid):
         sections=SECTIONS,
         app_profiles=APP_PROFILES,
         service=service,
+        row=build_service_row(service),
         nav=build_console_nav("module:serviceid"),)
 
 @serviceid_module_bp.route("/edit/<uuid>", methods=["GET", "POST"])

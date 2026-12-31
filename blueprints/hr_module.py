@@ -9,7 +9,6 @@ import io
 import json
 from datetime import datetime, timedelta
 
-from local_handlers.console_nav import build_console_nav
 from flask import (
     Blueprint,
     Response,
@@ -34,6 +33,7 @@ from local_handlers.auth_decorators import (
     role_required,
     user_has_role,
 )
+from local_handlers.console_nav import build_console_nav
 from local_handlers.local_config_loader import get_loaded_config
 from local_handlers.local_webhook_handler import send_employee_notifications
 from local_handlers.request_transaction import request_transaction

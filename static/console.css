@@ -543,6 +543,24 @@
     padding: 16px;
 }
 
+.console .panel-body > :first-child {
+    margin-top: 0;
+}
+
+.console .panel-body > :last-child {
+    margin-bottom: 0;
+}
+
+/* In the wide column, keep each value next to its label. */
+.record-layout > div .preview-facts > div {
+    display: grid;
+    grid-template-columns: minmax(120px, 40%) minmax(0, 1fr);
+}
+
+.record-layout > div .preview-facts dd {
+    text-align: left;
+}
+
 .record-column {
     display: flex;
     flex-direction: column;
@@ -569,6 +587,8 @@
 .stat-strip {
     display: flex;
     flex-wrap: wrap;
+    gap: 1px;
+    background: var(--border);
     margin: 0 0 20px;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -578,11 +598,7 @@
 .stat-strip > div {
     flex: 1 1 140px;
     padding: 10px 16px;
-    border-left: 1px solid var(--border);
-}
-
-.stat-strip > div:first-child {
-    border-left: 0;
+    background: var(--bg);
 }
 
 .stat-strip dt {
@@ -673,7 +689,24 @@
 }
 
 .console .form-actions .console-button {
+    flex: 0 0 auto;
     width: auto;
+}
+
+.form-actions + .record-layout {
+    margin-top: 20px;
+}
+
+.note-list + .console-form {
+    margin-top: 20px;
+}
+
+.console .console-form > * + label {
+    margin-top: 14px;
+}
+
+.status + .tag {
+    margin-left: 8px;
 }
 
 .console .console-button--danger {
