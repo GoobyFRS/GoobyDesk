@@ -174,6 +174,8 @@ update_gunicorn_control_socket_setting "$PWD/goobydesk.service"
             "--no-control-socket \\\n",
             updated_unit,
         )
+        # Older installations keep their address until an administrator changes it.
+        self.assertIn("    --bind 127.0.0.1:8000 app:app\n", updated_unit)
         self.assertIn("systemctl daemon-reload", (self.directory / "events").read_text())
 
         unit_file.write_text(updated_unit, encoding="utf-8")

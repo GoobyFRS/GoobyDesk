@@ -29,13 +29,18 @@ jobs:
         run: |
           sudo systemctl start goobydesk.service
           curl --fail --silent --show-error --retry 10 --retry-connrefused \
-            http://127.0.0.1:8000/api/status
+            http://127.0.0.1:5200/api/status
+
+      - name: Check that the old port is unused
+        run: |
+          listeners=$(sudo ss -Hltn 'sport = :8000')
+          test -z "$listeners"
 
       - name: Deploy main
         run: |
           sudo /usr/local/sbin/goobydesk-deploy "$(git rev-parse origin/main)"
           curl --fail --silent --show-error --retry 10 --retry-connrefused \
-            http://127.0.0.1:8000/api/status
+            http://127.0.0.1:5200/api/status
 
       - name: Show service logs
         if: failure()

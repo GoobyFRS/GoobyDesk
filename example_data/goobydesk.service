@@ -23,14 +23,13 @@ After=network.target
 Type=notify
 User=$USER
 Group=www-data
-RuntimeDirectory=GoobyDesk
 WorkingDirectory=/var/www/GoobyDesk
 Environment="PATH=/var/www/GoobyDesk/venv/bin"
 Environment="PYTHONUNBUFFERED=1"
 ExecStart=/var/www/GoobyDesk/venv/bin/gunicorn \
     --no-control-socket \
     --workers 3 \
-    --bind unix:/run/GoobyDesk/goobydesk.sock \
+    --bind 127.0.0.1:5200 \
     --access-logfile /var/log/GoobyDesk/access.log \
     --error-logfile /var/log/GoobyDesk/error.log \
     app:app
