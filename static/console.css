@@ -782,3 +782,12 @@
 .panel-grid + .panel {
     margin-top: 20px;
 }
+
+.record-table .num {
+    text-align: right;
+}
+
+.console .section-title {
+    margin: 24px 0 12px;
+    font-size: 17px;
+}
