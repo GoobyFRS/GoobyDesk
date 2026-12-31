@@ -1,37 +1,27 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="robots" content="noindex, nofollow"> <!--Discourage Search Engine Indexing of this page-->
-    <meta name="theme-color" content="#284389"> <!-- Mobile Browser stylized address bar.-->
-    <meta http-equiv="X-UA-Compatible" content="IE=edge"> <!-- Force IE to use latest rendering engine available.-->
-    <meta http-equiv="refresh" content="600"> <!-- 10 Minute Page Refresh -->
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>New Customer Creation — GoobyDesk</title>
-</head>
-<body>
-    <main class="container container--narrow">
-        <div class="logo">
-            <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
-        </div>
-        <h2>{% if customer %}Edit Customer{% else %}New Customer{% endif %}</h2>
-        <p class="text-muted">Fields marked with * are required.</p>
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb %}
+{% block title %}{% if customer %}Edit Customer{% else %}New Customer{% endif %}{% endblock %}
+{% block content %}
+{% if customer %}
+{{ breadcrumb("Customer", url_for('crm_module.customer_profile', uuid=customer.get('uuid'))) }}
+{% else %}
+{{ breadcrumb("CRM", url_for('crm_module.crm_dashboard')) }}
+{% endif %}
+<div class="console-title">
+    <h1>{% if customer %}Edit Customer{% else %}New Customer{% endif %}</h1>
+</div>
+<p class="text-muted">Fields marked with * are required.</p>
 
         {% if error %}
         <div class="alert alert--danger" role="alert">{{ error }}</div>
         {% endif %}
 
-        <form method="POST" action="{% if customer %}{{ url_for('crm_module.edit_customer', uuid=customer.get('uuid')) }}{% else %}{{ url_for('crm_module.new_customer') }}{% endif %}">
-            <section class="card">
-                <div class="card-header"><h3 class="card-title">Account Overview</h3></div>
-                <div class="card-body">
-                    <div class="form-row">
+        <form method="POST" action="{% if customer %}{{ url_for('crm_module.edit_customer', uuid=customer.get('uuid')) }}{% else %}{{ url_for('crm_module.new_customer') }}{% endif %}" class="console-form">
+            <div class="record-column">
+            <section class="panel">
+                <h2 class="panel-title">Account Overview</h2>
+                <div class="panel-body">
+                    <div class="form-grid">
                         <div>
                             <label for="first_name">First Name *</label>
                             <input type="text" id="first_name" name="first_name" value="{{ customer.get('first_name','') if customer else '' }}" required>
@@ -42,7 +32,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="preferred_name">Preferred Name</label>
                             <input type="text" id="preferred_name" name="preferred_name" value="{{ customer.get('preferred_name','') if customer else '' }}" placeholder="Defaults to First Name">
@@ -59,7 +49,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="email">Email *</label>
                             <input type="email" id="email" name="email" value="{{ customer.get('email','') if customer else '' }}" placeholder="richard.hammond@example.com" minlength="6" maxlength="48" autocomplete="email" pattern="[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}" required>
@@ -74,7 +64,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="assigned_account_manager">Assigned Manager</label>
                             <input type="text" id="assigned_account_manager" name="assigned_account_manager" value="{{ customer.get('assigned_account_manager','') if customer else '' }}">
@@ -89,7 +79,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="customer_type">Customer Type</label>
                             <select id="customer_type" name="customer_type">
@@ -111,9 +101,9 @@
                 </div>
             </section>
 
-            <section class="card">
-                <div class="card-header"><h3 class="card-title">Security</h3></div>
-                <div class="card-body">
+            <section class="panel">
+                <h2 class="panel-title">Security</h2>
+                <div class="panel-body">
                     <div class="checkbox-row">
                         <label class="checkbox-label" for="email_verified">
                             <input type="checkbox" id="email_verified" name="email_verified" {% if customer and customer.get('email_verified') %}checked{% endif %}>
@@ -135,7 +125,7 @@
                         </label>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="discord_username">Discord Username</label>
                             <input type="text" id="discord_username" name="discord_username" value="{{ customer.get('discord', {}).get('username','') if customer else '' }}" placeholder="User#1234">
@@ -153,10 +143,10 @@
                 </div>
             </section>
 
-            <section class="card">
-                <div class="card-header"><h3 class="card-title">Contact Details</h3></div>
-                <div class="card-body">
-                    <div class="form-row">
+            <section class="panel">
+                <h2 class="panel-title">Contact Details</h2>
+                <div class="panel-body">
+                    <div class="form-grid">
                         <div>
                             <label for="company">Company</label>
                             <input type="text" id="company" name="company" value="{{ customer.get('company','') if customer else '' }}">
@@ -167,7 +157,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="country">Country</label>
                             <input type="text" id="country" name="country" value="{{ customer.get('address', {}).get('country', customer.get('country', 'US')) if customer else 'US' }}" placeholder="US">
@@ -194,7 +184,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="street">Street Address</label>
                             <input type="text" id="street" name="street" value="{{ customer.get('address', {}).get('street','') if customer else '' }}" placeholder="123 Main St">
@@ -205,7 +195,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="city">City</label>
                             <input type="text" id="city" name="city" value="{{ customer.get('address', {}).get('city','') if customer else '' }}">
@@ -216,7 +206,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="billing_currency">Billing Currency</label>
                             <select id="billing_currency" name="billing_currency">
@@ -231,7 +221,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="marketing_opt_in">Marketing Opt-In</label>
                             <div class="checkbox-row">
@@ -254,10 +244,10 @@
                 </div>
             </section>
 
-            <section class="card">
-                <div class="card-header"><h3 class="card-title">Support Details</h3></div>
-                <div class="card-body">
-                    <div class="form-row">
+            <section class="panel">
+                <h2 class="panel-title">Support Details</h2>
+                <div class="panel-body">
+                    <div class="form-grid">
                         <div>
                             <label for="support_enabled">Support Contract</label>
                             <div class="checkbox-row">
@@ -278,7 +268,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="support_expires">Support Expires</label>
                             <input type="date" id="support_expires" name="support_expires" value="{{ customer.get('support_contract', {}).get('expires','') if customer else '' }}">
@@ -291,10 +281,10 @@
                 </div>
             </section>
 
-            <section class="card">
-                <div class="card-header"><h3 class="card-title">Custom Data</h3></div>
-                <div class="card-body">
-                    <div class="form-row">
+            <section class="panel">
+                <h2 class="panel-title">Custom Data</h2>
+                <div class="panel-body">
+                    <div class="form-grid">
                         <div>
                             <label for="services">Services (comma-separated)</label>
                             <input type="text" id="services" name="services" value="{{ customer.get('services') | join(', ') if customer and customer.get('services') else '' }}">
@@ -305,7 +295,7 @@
                         </div>
                     </div>
 
-                    <div class="form-row">
+                    <div class="form-grid">
                         <div>
                             <label for="crm_worknotes">Initial Note</label>
                             <textarea id="crm_worknotes" name="crm_worknotes" placeholder="Add a note..."></textarea>
@@ -315,9 +305,9 @@
             </section>
 
             {% if customer %}
-            <section class="card">
-                <div class="card-header"><h3 class="card-title">Record Audit</h3></div>
-                <div class="card-body">
+            <section class="panel">
+                <h2 class="panel-title">Record Audit</h2>
+                <div class="panel-body">
                     <p class="text-muted">Created: {{ customer.get('created') or '—' }}</p>
                     <p class="text-muted">Last Modified: {{ customer.get('audit', {}).get('last_modified') or customer.get('updated') or '—' }}</p>
                     <p class="text-muted">Last Modified By: {{ customer.get('audit', {}).get('last_modified_by') or '—' }}</p>
@@ -325,15 +315,15 @@
             </section>
             {% endif %}
 
+            </div>
+
             <div class="form-actions record-actions">
-                <button type="submit" class="submit-btn record-action">{% if customer %}Save Changes{% else %}Create Customer{% endif %}</button>
+                <button type="submit" class="console-button console-button--primary record-action">{% if customer %}Save Changes{% else %}Create Customer{% endif %}</button>
                 {% if customer %}
-                <button type="submit" class="submit-btn danger-btn record-action" formaction="{{ url_for('crm_module.delete_customer', uuid=customer.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this customer record? This cannot be undone.');">Delete Record</button>
+                <button type="submit" class="console-button console-button--danger record-action" formaction="{{ url_for('crm_module.delete_customer', uuid=customer.get('uuid')) }}" formmethod="post" formnovalidate onclick="return confirm('Delete this customer record? This cannot be undone.');">Delete Record</button>
                 {% endif %}
-                <button type="submit" class="secondary-btn record-action" form="customer-cancel-form" formnovalidate>Cancel</button>
+                <button type="submit" class="console-button record-action" form="customer-cancel-form" formnovalidate>Cancel</button>
             </div>
         </form>
         <form id="customer-cancel-form" method="get" action="{% if customer %}{{ url_for('crm_module.customer_profile', uuid=customer.get('uuid')) }}{% else %}{{ url_for('crm_module.crm_dashboard') }}{% endif %}"></form>
-    </main>
-</body>
-</html>
+{% endblock %}

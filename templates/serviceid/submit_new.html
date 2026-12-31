@@ -1,25 +1,18 @@
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import breadcrumb %}
 {% from "serviceid/_macros.html" import field_input %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="description" content="Create or edit a ServiceID record">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <script src="{{ url_for('static', filename='main.js') }}" defer></script>
-    <title>{% if service %}Edit Service{% else %}Create New Service{% endif %} — GoobyDesk</title>
-</head>
-<body>
-    <main class="container container--narrow">
-        <div class="logo">
-            <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
-        </div>
-
-        <h2>{% if service %}Edit Service{% else %}New Service{% endif %}</h2>
-        <p class="text-muted">Track the universal service record and its optional application profile.</p>
+{% block title %}{% if service %}Edit Service{% else %}New Service{% endif %}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='main.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% if service %}
+{{ breadcrumb("Service", url_for('serviceid_module.service_profile', uuid=service.get('uuid'))) }}
+{% else %}
+{{ breadcrumb("Services", url_for('serviceid_module.serviceid_dashboard')) }}
+{% endif %}
+<div class="console-title">
+    <h1>{% if service %}Edit Service{% else %}New Service{% endif %}</h1>
+</div>
+<p class="text-muted">Track the universal service record and its optional application profile.</p>
 
         {% if error %}
         <div class="alert alert--danger" role="alert">{{ error }}</div>
@@ -29,12 +22,13 @@
         {% set errors = errors or {} %}
         {% set form_service = service or default_service %}
         {% set app_profile_value = submitted_form.get('app_profile', form_service.get('app_profile', {}).get('profile', 'none')) %}
-        <form method="POST" action="{% if service %}{{ url_for('serviceid_module.edit_service', uuid=service.get('uuid')) }}{% else %}{{ url_for('serviceid_module.new_service') }}{% endif %}">
+        <form method="POST" action="{% if service %}{{ url_for('serviceid_module.edit_service', uuid=service.get('uuid')) }}{% else %}{{ url_for('serviceid_module.new_service') }}{% endif %}" class="console-form">
+            <div class="record-column">
             {% for section in sections %}
                 {% if section.key == 'application' %}
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">{{ section.title }}</h3></div>
-                    <div class="card-body">
+                <div class="panel">
+<h2 class="panel-title">{{ section.title }}</h2>
+<div class="panel-body">
                         <div class="serviceid-field">
                             <label for="app_profile">Application Profile</label>
                             <select id="app_profile" name="app_profile">
@@ -47,7 +41,7 @@
                         {% for profile_key, profile in app_profiles.items() if profile.fields %}
                             <div class="app-profile-fields" data-app-profile="{{ profile_key }}" {% if app_profile_value != profile_key %}hidden{% endif %}>
                                 <h4>{{ profile.label }} Details</h4>
-                                <div class="form-row">
+                                <div class="form-grid">
                                     {% set profile_service = service or {} %}
                                     {% set stored_profile = profile_service.get('app_profile', {}) %}
                                     {% set stored_fields = stored_profile.get('fields', {}) %}
@@ -94,10 +88,10 @@
                     </div>
                 </div>
                 {% else %}
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">{{ section.title }}</h3></div>
-                    <div class="card-body">
-                        <div class="form-row">
+                <div class="panel">
+<h2 class="panel-title">{{ section.title }}</h2>
+<div class="panel-body">
+                        <div class="form-grid">
                             {% for field in section.fields %}
                                 {% if field.key == 'customer_id' %}
                                     <div class="serviceid-field">
@@ -149,23 +143,22 @@
                 </div>
                 {% endif %}
             {% endfor %}
+            </div>
 
             <div class="form-actions record-actions">
-                <button type="submit" class="submit-btn record-action">{% if service %}Save Service{% else %}Create Service{% endif %}</button>
+                <button type="submit" class="console-button console-button--primary record-action">{% if service %}Save Service{% else %}Create Service{% endif %}</button>
                 {% if service %}
                 <button
                     type="submit"
-                    class="submit-btn danger-btn record-action"
+                    class="console-button console-button--danger record-action"
                     formaction="{{ url_for('serviceid_module.delete_service', uuid=service.get('uuid')) }}"
                     formmethod="post"
                     formnovalidate
                     onclick="return confirm('Delete this service record? This cannot be undone.');"
                 >Delete Record</button>
                 {% endif %}
-                <button type="submit" class="secondary-btn record-action" form="service-cancel-form" formnovalidate>Cancel</button>
+                <button type="submit" class="console-button record-action" form="service-cancel-form" formnovalidate>Cancel</button>
             </div>
         </form>
         <form id="service-cancel-form" method="get" action="{% if service %}{{ url_for('serviceid_module.service_profile', uuid=service.get('uuid')) }}{% else %}{{ url_for('serviceid_module.serviceid_dashboard') }}{% endif %}"></form>
-    </main>
-</body>
-</html>
+{% endblock %}

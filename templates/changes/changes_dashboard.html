@@ -2,6 +2,7 @@
 {% from "console/_macros.html" import filter_select, person, sort_header, status, tag %}
 {% set title = selected_view|capitalize ~ " changes" %}
 {% block title %}{{ title }}{% endblock %}
+{% block refresh %}<meta http-equiv="refresh" content="600">{% endblock %}
 {% block content %}
 <div class="console-title">
     <h1>{{ title }}</h1>

@@ -8,7 +8,7 @@ import hashlib
 import hmac
 from unittest.mock import patch
 
-from flask import render_template
+from flask import render_template, session
 
 import blueprints.api_module as api_module
 import blueprints.appid_module as appid_module
@@ -21,6 +21,7 @@ import blueprints.reports_module as reports_module
 import blueprints.serviceid_module as serviceid_module
 
 from app import app
+from local_handlers.console_nav import build_console_nav
 from storage.serviceid_store import ServiceIdStore
 from tests.session_accounts import trust_session_roles
 
@@ -162,7 +163,11 @@ class AppIdPlaceholderTests(BlueprintRouteTests):
         ]
         self._set_auth_session()
         with self.app.test_request_context():
-            expected_page = render_template("under_construction.html")
+            session["technician"] = "alice"
+            session["roles"] = ["itsm_technician"]
+            expected_page = render_template(
+                "under_construction.html", nav=build_console_nav("module:appid")
+            )
 
         for method, url in placeholder_requests:
             with self.subTest(method=method, url=url):
@@ -1151,7 +1156,9 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
 
         dashboard_response = self.client.get("/serviceid/")
         self.assertEqual(dashboard_response.status_code, 200)
-        self.assertNotIn("APPID", dashboard_response.get_data(as_text=True).upper())
+        # The menu links to the AppID module; the page content must not.
+        dashboard_content = dashboard_response.get_data(as_text=True).split("<main", 1)[1]
+        self.assertNotIn("APPID", dashboard_content.upper())
 
         form_response = self.client.get("/serviceid/submit-new")
         self.assertIn('Service IPv4</label>', form_response.get_data(as_text=True))
@@ -1198,8 +1205,8 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         self.assertIn("flash success", dashboard_body)
 
         profile_response = self.client.get(f"/serviceid/profile/{services[0]['uuid']}")
-        self.assertIn("Service IPv4:</strong> 192.0.2.10", profile_response.get_data(as_text=True))
-        self.assertIn("Service IPv6:</strong> 2001:db8::10", profile_response.get_data(as_text=True))
+        self.assertIn("<dt>Service IPv4</dt><dd>192.0.2.10</dd>", profile_response.get_data(as_text=True))
+        self.assertIn("<dt>Service IPv6</dt><dd>2001:db8::10</dd>", profile_response.get_data(as_text=True))
 
     def test_service_csv_import(self):
         """The CSV import endpoint should create service records from uploaded rows."""
@@ -1530,10 +1537,10 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
 
         profile_response = self.client.get(f"/serviceid/profile/{service_uuid}")
         profile_body = profile_response.get_data(as_text=True)
-        self.assertIn("Application Profile:</strong> Nextcloud", profile_body)
-        self.assertIn("Version:</strong> 31.0.0", profile_body)
+        self.assertIn("<dt>Application Profile</dt><dd>Nextcloud</dd>", profile_body)
+        self.assertIn("<dt>Version</dt><dd>31.0.0</dd>", profile_body)
         self.assertIn(
-            'Admin URL:</strong> <a href="https://cloud.example.test"',
+            '<dt>Admin URL</dt><dd><a href="https://cloud.example.test"',
             profile_body,
         )
 
@@ -1675,8 +1682,8 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         response = self.client.get("/serviceid/")
         body = response.get_data(as_text=True)
 
-        self.assertIn(">Health</th>", body)
-        self.assertIn(">Provisioning</th>", body)
+        self.assertIn(">Health</button>", body)
+        self.assertIn(">Provisioning</button>", body)
         self.assertIn("Degraded", body)
         self.assertIn("Provisioned", body)
 
@@ -1902,7 +1909,7 @@ class ServiceIdBlueprintTests(BlueprintRouteTests):
         edit_response = self.client.get("/serviceid/edit/service-123")
         self.assertIn('name="service_ip" value="192.0.2.20"', edit_response.get_data(as_text=True))
         profile_response = self.client.get("/serviceid/profile/service-123")
-        self.assertIn("Service IPv4:</strong> 192.0.2.20", profile_response.get_data(as_text=True))
+        self.assertIn("<dt>Service IPv4</dt><dd>192.0.2.20</dd>", profile_response.get_data(as_text=True))
 
         response = self.client.post("/serviceid/edit/service-123", data={
             "service_ip": "192.0.2.21", "service_ipv6": "2001:db8::21"

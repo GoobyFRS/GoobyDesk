@@ -1,5 +1,6 @@
 {# Technician console layout. Pages extend this and pass `nav` from build_console_nav(). #}
 {% macro nav_section(title, links) %}
+{% if links %}
 <h2>{{ title }}</h2>
 <ul>
     {% for link in links %}
@@ -11,6 +12,7 @@
     </li>
     {% endfor %}
 </ul>
+{% endif %}
 {% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
@@ -22,17 +24,18 @@
     <meta name="description" content="GoobyDesk technician console">
     <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#161b22">
-    <meta http-equiv="refresh" content="600">
+    {% block refresh %}{% endblock %}
     <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
     <script src="{{ url_for('static', filename='console.js') }}" defer></script>
+    {% block scripts %}{% endblock %}
     <title>{% block title %}Console{% endblock %} - GoobyDesk</title>
 </head>
 <body class="console">
     <a class="skip-link" href="#console-main">Skip to content</a>
     <header class="console-header">
-        <a class="console-brand" href="{{ url_for('itsm.dashboard') }}">
+        <a class="console-brand" href="{{ nav.home_url }}">
             <svg aria-hidden="true" width="32" height="20" viewBox="0 0 54 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M11 32h31a9.5 9.5 0 0 0 0-19 8 8 0 0 0-13-8A13 13 0 0 0 8 13.5 9.7 9.7 0 0 0 11 32z"/></svg>
             GoobyDesk
         </a>
@@ -51,6 +54,11 @@
             </nav>
         </details>
         <main id="console-main" class="console-main">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+            <div class="flash {{ category }}" role="status">{{ message }}</div>
+            {% endfor %}
+            {% endwith %}
             {% block content %}{% endblock %}
         </main>
     </div>

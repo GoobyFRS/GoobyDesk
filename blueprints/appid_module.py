@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 import logging
-from flask import Blueprint, render_template, request, session
+from flask import Blueprint, render_template, request
+from local_handlers.console_nav import build_console_nav
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, role_required
 from local_handlers.local_config_loader import get_loaded_config
-from local_handlers.utils import resolve_preferred_name
 from storage.appid_store import AppIdStore
 
 appid_module_bp = Blueprint('appid_module', __name__, url_prefix='/appid')
@@ -28,7 +28,9 @@ def _is_retired_appid(record: dict) -> bool:
 
 def _render_not_implemented():
     """Render the placeholder until the AppID record workflows exist."""
-    return render_template("under_construction.html")
+    return render_template(
+        "under_construction.html", nav=build_console_nav("module:appid")
+    )
 
 
 @appid_module_bp.route("/", methods=["GET"])
@@ -49,7 +51,7 @@ def appid_dashboard():
     return render_template(
         "appid/appid_dashboard.html",
         appids=displayed_appids,
-        loggedInTech=resolve_preferred_name(session.get("technician")),
+        nav=build_console_nav("module:appid"),
         show_all=show_all,
     )
 

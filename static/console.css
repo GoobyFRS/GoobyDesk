@@ -421,7 +421,8 @@
 
 /* Change preview */
 
-.change-layout {
+.change-layout,
+.record-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 316px;
     align-items: start;
@@ -520,15 +521,228 @@
     border-color: var(--accent);
 }
 
+/* Record pages and forms */
+
+.console .panel {
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.console .panel-title {
+    margin: 0;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.panel-body {
+    padding: 16px;
+}
+
+.console .panel-body > :first-child {
+    margin-top: 0;
+}
+
+.console .panel-body > :last-child {
+    margin-bottom: 0;
+}
+
+/* In the wide column, keep each value next to its label. */
+.record-layout > div .preview-facts > div {
+    display: grid;
+    grid-template-columns: minmax(120px, 40%) minmax(0, 1fr);
+}
+
+.record-layout > div .preview-facts dd {
+    text-align: left;
+}
+
+.record-column {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+.panel-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 20px;
+    align-items: start;
+}
+
+.breadcrumb {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
+
+.console .breadcrumb a {
+    color: var(--link);
+}
+
+.stat-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    background: var(--border);
+    margin: 0 0 20px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.stat-strip > div {
+    flex: 1 1 140px;
+    padding: 10px 16px;
+    background: var(--bg);
+}
+
+.stat-strip dt {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.stat-strip dd {
+    margin: 2px 0 0;
+    font-size: 20px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.note-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.note-list li + li {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.note-meta {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.record-text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.console .console-form label {
+    display: block;
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.console .console-form input:not([type="checkbox"]):not([type="radio"]),
+.console .console-form select,
+.console .console-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--control-border);
+    border-radius: 6px;
+}
+
+.console .console-form input:not([type="checkbox"]):not([type="radio"]),
+.console .console-form select {
+    min-height: 36px;
+}
+
+.console textarea {
+    font-family: inherit;
+    font-size: 14px;
+}
+
+.console-form .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 20px;
+}
+
+.console-form .form-grid > div,
+.console-form .form-field {
+    margin-bottom: 14px;
+}
+
+.console .console-form input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+}
+
+.console .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.console .form-actions .console-button {
+    flex: 0 0 auto;
+    width: auto;
+}
+
+.form-actions + .record-layout {
+    margin-top: 20px;
+}
+
+.note-list + .console-form {
+    margin-top: 20px;
+}
+
+.console .console-form > * + label {
+    margin-top: 14px;
+}
+
+.status + .tag {
+    margin-left: 8px;
+}
+
+.console .console-button--danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #ffffff;
+}
+
+.console .console-button--danger:hover {
+    background: var(--danger-hover);
+}
+
+.console .flash,
+.console .alert {
+    box-sizing: border-box;
+    margin: 0 0 16px;
+}
+
+.record-table--compact {
+    min-width: 0;
+}
+
 /* Narrow screens */
 
 @media (max-width: 1180px) {
-    .change-layout {
+    .change-layout,
+    .record-layout {
         grid-template-columns: minmax(0, 1fr);
     }
 }
 
 @media (max-width: 800px) {
+    .console-form .form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .console-body {
         display: block;
     }
@@ -552,4 +766,61 @@
         flex: 1 1 100%;
         order: 1;
     }
+}
+
+.console .panel-body h3 {
+    margin: 14px 0 4px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.console .panel-body h3:first-child {
+    margin-top: 0;
+}
+
+.nested-record p {
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+}
+
+.nested-record .nested-record {
+    margin-left: 16px;
+}
+
+.field-list {
+    display: grid;
+    grid-template-columns: minmax(120px, 40%) minmax(0, 1fr);
+    gap: 7px 12px;
+    margin: 0;
+}
+
+.field-list dt {
+    color: var(--muted);
+}
+
+.field-list dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.field-list--nested {
+    grid-template-columns: minmax(80px, 40%) minmax(0, 1fr);
+}
+
+.value-list {
+    margin: 0;
+    padding-left: 18px;
+}
+
+.panel-grid + .panel {
+    margin-top: 20px;
+}
+
+.record-table .num {
+    text-align: right;
+}
+
+.console .section-title {
+    margin: 24px 0 12px;
+    font-size: 17px;
 }

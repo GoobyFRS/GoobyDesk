@@ -38,6 +38,7 @@ from local_handlers.auth_decorators import (
     load_session_account,
     role_required,
 )
+from local_handlers.console_nav import build_console_nav
 from local_handlers.utils import resolve_preferred_name
 from storage.api_key_store import (
     DEFAULT_MAX_ACTIVE_KEYS,
@@ -222,7 +223,7 @@ def _render_profile(
         is_owner=access.is_owner,
         api_keys=_profile_keys(_get_api_key_store(), access.target_uuid),
         csrf_token=_get_csrf_token(),
-        loggedInTech=resolve_preferred_name(access.viewer.get("tech_username", "")),
+        nav=build_console_nav("profile"),
         **extra,
     ), status_code)
     return response

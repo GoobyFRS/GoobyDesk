@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-from flask import Blueprint, render_template, session, Response
-from local_handlers.utils import resolve_preferred_name
+from flask import Blueprint, render_template, Response
+from local_handlers.console_nav import build_console_nav
 from local_handlers.auth_decorators import role_required
 import io, csv, logging
 from datetime import datetime, timedelta
@@ -193,7 +193,7 @@ def reports_home():
         source_counts=source_counts,
         queue_counts=queue_counts,
         impact_counts=impact_counts,
-        loggedInTech=resolve_preferred_name(session.get("technician")))
+        nav=build_console_nav("module:reports", tickets=tickets, changes=changes))
 
 @reports_module_bp.route("/export/csv", endpoint='export_tickets_csv')
 @role_required("*")

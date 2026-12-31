@@ -262,17 +262,32 @@ def change_detail(change_number: str):
     """Render the change record detail page."""
     return _render_change_detail(change_number)
 
+def _render_submit_form(error: str | None = None, form_values=None) -> str:
+    """Render the New change form with the console menu.
+
+    Args:
+        error: Message shown above the form, if any.
+        form_values: Submitted values to keep in the fields.
+
+    Returns:
+        The rendered page.
+    """
+    return render_template(
+        "changes/submit_new.html",
+        error=error,
+        form_values=form_values,
+        csrf_token=_get_csrf_token(),
+        nav=build_console_nav("changes:active"),
+    )
+
+
 # Submit New Change Route
 @changes_module_bp.route("/submit-new", methods=["GET", "POST"])
 @role_required(ROLE_ITSM_TECH)
 def submit_new() -> str:
     """Create a new change request."""
     if request.method == "GET":
-        return render_template(
-            "changes/submit_new.html",
-            loggedInTech=resolve_preferred_name(session.get("technician")),
-            csrf_token=_get_csrf_token(),
-        )
+        return _render_submit_form()
 
     _validate_csrf()
 
@@ -302,12 +317,7 @@ def submit_new() -> str:
         errors.append("Planned end date/time must be after the start date/time.")
 
     if errors:
-        return render_template(
-            "changes/submit_new.html",error=" ".join(errors),
-            loggedInTech=resolve_preferred_name(session.get("technician")),
-            form_values=request.form,
-            csrf_token=_get_csrf_token(),
-        ), 400
+        return _render_submit_form(" ".join(errors), request.form), 400
 
     try:
         workflow = _get_workflow_service()
@@ -318,12 +328,9 @@ def submit_new() -> str:
             submitted_change = workflow.submit(new_change["change_number"], actor)
     except (OSError, ValueError) as exc:
         logger.error("CHANGES MODULE - Storage preflight failed: %s", exc)
-        return render_template(
-            "changes/submit_new.html",
-            error="Change storage is invalid; no record was written.",
-            loggedInTech=resolve_preferred_name(session.get("technician")),
-            form_values=request.form,
-            csrf_token=_get_csrf_token(),
+        return _render_submit_form(
+            "Change storage is invalid; no record was written.",
+            request.form,
         ), 503
     except ChangeWorkflowError as exc:
         logger.warning(
@@ -331,13 +338,7 @@ def submit_new() -> str:
             new_change["change_number"],
             exc,
         )
-        return render_template(
-            "changes/submit_new.html",
-            error=str(exc),
-            loggedInTech=resolve_preferred_name(session.get("technician")),
-            form_values=request.form,
-            csrf_token=_get_csrf_token(),
-        ), 409
+        return _render_submit_form(str(exc), request.form), 409
     actor = pseudonymize_actor(resolve_preferred_name(session.get("technician")))
     logger.info(
         "CHANGES MODULE - Created change %s actor=%s",
@@ -366,16 +367,19 @@ def _render_change_detail(
     if change is None:
         return render_template("errors/404.html"), 404
     actor = _get_actor()
+    row = build_change_row(change)
     return render_template(
         "changes/change_detail.html",
         change=change,
+        row=row,
+        stages=build_change_stages(row.status),
+        nav=build_console_nav("changes:active"),
         approvals=workflow.store.approvals.for_change(change_number),
         audit_events=workflow.store.audit.for_change(change_number),
         audit_integrity=workflow.store.audit.verify_integrity(),
         available_actions=workflow.available_actions(change, actor),
         csrf_token=_get_csrf_token(),
         workflow_error=workflow_error,
-        loggedInTech=resolve_preferred_name(session.get("technician")),
     ), status_code
 
 

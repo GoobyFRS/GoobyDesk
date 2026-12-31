@@ -28,11 +28,11 @@ logger = logging.getLogger(__name__)
 
 QUEUE_NAMES = ("support", "escalation", "billing")
 MODULES = (
-    ("CRM", "crm_module.crm_dashboard", ROLE_ITSM_TECH),
-    ("HR", "hr_module.hr_dashboard", ROLE_HR_TECH),
-    ("ServiceID", "serviceid_module.serviceid_dashboard", ROLE_ITSM_TECH),
-    ("AppID", "appid_module.appid_dashboard", ROLE_ITSM_TECH),
-    ("Reports", "reports_module.reports_home", "*"),
+    ("crm", "CRM", "crm_module.crm_dashboard", ROLE_ITSM_TECH),
+    ("hr", "HR", "hr_module.hr_dashboard", ROLE_HR_TECH),
+    ("serviceid", "ServiceID", "serviceid_module.serviceid_dashboard", ROLE_ITSM_TECH),
+    ("appid", "AppID", "appid_module.appid_dashboard", ROLE_ITSM_TECH),
+    ("reports", "Reports", "reports_module.reports_home", "*"),
 )
 
 
@@ -51,6 +51,7 @@ class ConsoleNav:
     """Everything the console layout needs to draw its header and menu."""
 
     technician: str
+    home_url: str
     tickets: list[NavLink]
     changes: list[NavLink]
     modules: list[NavLink]
@@ -64,28 +65,46 @@ def build_console_nav(
     """Build the console menu for the signed-in technician.
 
     Args:
-        active: Current page key, e.g. ``queue:support`` or ``changes:active``.
+        active: Current page key: ``queue:<name>``, ``changes:<view>``,
+            ``module:<key>`` (``crm``, ``hr``, ``serviceid``, ``appid`` or
+            ``reports``) or ``profile``, which highlights nothing.
         tickets: All tickets, when the route has already loaded them.
         changes: All changes, when the route has already loaded them.
 
     Returns:
-        Menu links with live counts, limited to modules the user can open.
+        Menu links with live counts, limited to what the user can open.
+        Users without the ITSM role get no ticket or change links, and
+        no records are loaded for them.
     """
-    if tickets is None:
-        tickets = _load_records("tickets_file", TicketStore)
-    if changes is None:
-        changes = _load_records("changes_file", ChangesStore)
     username = get_current_user()
     roles = get_current_roles()
+    modules = [
+        NavLink(label, url_for(endpoint), active == f"module:{key}")
+        for key, label, endpoint, required_role in MODULES
+        if roles_satisfy(roles, (required_role,))
+    ]
+    has_itsm = roles_satisfy(roles, (ROLE_ITSM_TECH,))
+    ticket_links: list[NavLink] = []
+    change_links: list[NavLink] = []
+    if has_itsm:
+        if tickets is None:
+            tickets = _load_records("tickets_file", TicketStore)
+        if changes is None:
+            changes = _load_records("changes_file", ChangesStore)
+        ticket_links = _ticket_links(active, tickets, username)
+        change_links = _change_links(active, changes)
+    if has_itsm:
+        home_url = url_for("itsm.dashboard")
+    elif modules:
+        home_url = modules[0].url
+    else:
+        home_url = url_for("tech_profiles.my_profile")
     return ConsoleNav(
         technician=resolve_preferred_name(username or ""),
-        tickets=_ticket_links(active, tickets, username),
-        changes=_change_links(active, changes),
-        modules=[
-            NavLink(label, url_for(endpoint))
-            for label, endpoint, required_role in MODULES
-            if roles_satisfy(roles, (required_role,))
-        ],
+        home_url=home_url,
+        tickets=ticket_links,
+        changes=change_links,
+        modules=modules,
     )
 
 

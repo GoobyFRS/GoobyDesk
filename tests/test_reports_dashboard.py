@@ -26,7 +26,7 @@ def _extract_impact_rows(body: str) -> list[tuple[str, str]]:
     section_end = body.index("</table>", section_start)
     section = body[section_start:section_end]
     return re.findall(
-        r"<td><span class=\"badge[^\"]*\">([^<]+)</span></td>\s*<td>(\d+)</td>",
+        r"<td>\s*<span class=\"tag tone-[a-z]+\">([^<]+)</span>\s*</td>\s*<td class=\"num\">(\d+)</td>",
         section,
     )
 
@@ -201,6 +201,35 @@ class ReportsDashboardImpactRouteTests(unittest.TestCase):
         body = response.get_data(as_text=True)
         self.assertNotIn("General Support", body)
         self.assertNotIn("Technical", body)
+
+    def assert_reports_highlighted(self, body: str) -> None:
+        self.assertIn('class="console"', body)
+        self.assertRegex(body, r'href="/reports/dashboard"\s+aria-current="page"')
+        self.assertEqual(body.count('aria-current="page"'), 1)
+
+    def test_dashboard_highlights_reports_and_refreshes(self):
+        """An ITSM user sees the menu with Reports active and the refresh tag."""
+        with patch.object(TicketStore, "load_all", return_value=[]):
+            body = self.client.get("/reports/dashboard").get_data(as_text=True)
+
+        self.assert_reports_highlighted(body)
+        self.assertIn("<h2>Queues</h2>", body)
+        self.assertIn('http-equiv="refresh"', body)
+
+    def test_hr_only_user_sees_reports_without_ticket_menu(self):
+        """Reports is open to every role; ticket and change links are not."""
+        with self.client.session_transaction() as session:
+            session["roles"] = ["hr_technician"]
+
+        with patch.object(TicketStore, "load_all", return_value=[]):
+            response = self.client.get("/reports/dashboard")
+
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assert_reports_highlighted(body)
+        self.assertNotIn("<h2>Queues</h2>", body)
+        self.assertNotIn("<h2>Changes</h2>", body)
+        self.assertNotIn('class="nav-count"', body)
 
 
 if __name__ == "__main__":

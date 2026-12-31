@@ -19,6 +19,25 @@ CHANGE_STATUS_TONES = {
     "rolled_back": "danger",
     "closed": "accent",
 }
+SERVICE_STATUS_TONES = {
+    "operational": "success",
+    "provisioned": "success",
+    "active": "success",
+    "degraded": "warning",
+    "degradation": "warning",
+    "maintenance": "warning",
+    "maint": "warning",
+    "outage": "danger",
+    "terminated": "danger",
+    "retired": "danger",
+    "failed": "danger",
+    "failure": "danger",
+    "error": "danger",
+    "provisioning": "info",
+    "provision_in_progress": "info",
+    "in_progress": "info",
+    "inprogress": "info",
+}
 CHANGE_VIEWS = ("active", "current", "upcoming", "all")
 TERMINAL_CHANGE_STATUSES = {"closed", "cancelled", "rejected"}
 CHANGE_STAGES = (
@@ -57,6 +76,21 @@ class TicketRow:
     status_tone: str
     assignee: str
     opened: str
+
+
+@dataclass(frozen=True)
+class ServiceRow:
+    """One service, normalized for the ServiceID list."""
+
+    uuid: str
+    service_id: str
+    name: str
+    type_label: str
+    health_label: str
+    health_tone: str
+    provisioning_label: str
+    provisioning_tone: str
+    customer_id: str
 
 
 @dataclass(frozen=True)
@@ -157,6 +191,40 @@ def build_ticket_row(ticket: dict) -> TicketRow:
     )
 
 
+def service_status_tone(value: object) -> str:
+    """Return the tone name for a service health or provisioning status.
+
+    Args:
+        value: Stored status text; case, spaces and hyphens are ignored.
+
+    Returns:
+        ``success``, ``info``, ``warning``, ``danger`` or ``muted`` for
+        anything not recognized.
+    """
+    key = _text(value).lower().replace("-", "_").replace(" ", "_")
+    return SERVICE_STATUS_TONES.get(key, "muted")
+
+
+def build_service_row(service: dict) -> ServiceRow:
+    """Return display values for a service, tolerating missing fields."""
+    health = _text(service.get("service_status")) or "unknown"
+    provisioning = _text(service.get("provisioning_status")) or "unknown"
+    return ServiceRow(
+        uuid=_text(service.get("uuid")),
+        service_id=_text(
+            service.get("service_id") or service.get("app_id") or service.get("id")
+        )
+        or "N/A",
+        name=_text(service.get("service_name")) or "—",
+        type_label=_title(service.get("service_type")) or "—",
+        health_label=_title(health),
+        health_tone=service_status_tone(health),
+        provisioning_label=_title(provisioning),
+        provisioning_tone=service_status_tone(provisioning),
+        customer_id=_text(service.get("customer_id")) or "—",
+    )
+
+
 def build_change_row(change: dict) -> ChangeRow:
     """Return display values for a change, tolerating missing legacy fields."""
     status = _change_status(change)
@@ -224,6 +292,10 @@ def _change_status(change: dict) -> str:
 
 def _text(value: object) -> str:
     return "" if value is None else str(value).strip()
+
+
+def _title(value: object) -> str:
+    return _text(value).replace("_", " ").title()
 
 
 def _label(value: str) -> str:

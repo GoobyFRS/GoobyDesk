@@ -1,137 +1,61 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="author" content="Matt Faulkner">
-    <meta name="description" content="GoobyDesk ServiceID Dashboard">
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="theme-color" content="#284389">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <link rel="preconnect" href="https://fonts.bunny.net/css">
-    <link rel="preconnect" href="https://fonts.bunny.net/css" crossorigin>
-    <script src="{{ url_for('static', filename='main.js') }}"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-    <title>ServiceID Dashboard - GoobyDesk</title>
-</head>
-<body>
-    <main class="container container--wide">
-        <div class="page-header">
-            <div class="logo">
-                <img src="{{ url_for('static', filename='/img/logo_white.webp') }}" alt="GoobyDesk Logo">
-            </div>
-            <div>
-                <h2>Service Dashboard</h2>
-                <p class="text-muted">Welcome back, {{ loggedInTech }}</p>
-            </div>
-            <div class="page-header-actions">
-                <a href="{{ url_for('serviceid_module.import_services_csv') }}" class="submit-btn secondary-btn">Import CSV</a>
-                <a href="{{ url_for('serviceid_module.new_service') }}" class="submit-btn">+ New Service</a>
-            </div>
-        </div>
+{% extends "console/base.html" %}
+{% from "console/_macros.html" import filter_select, sort_header, status %}
+{% block title %}ServiceID{% endblock %}
+{% block content %}
+<div class="console-title">
+    <h1>ServiceID</h1>
+    <input type="search" data-search aria-label="Search services" placeholder="Search by name, ID or customer" autocomplete="off">
+    <a class="console-button" href="{{ url_for('serviceid_module.import_services_csv') }}">Import CSV</a>
+    <a class="console-button console-button--primary" href="{{ url_for('serviceid_module.new_service') }}">New service</a>
+</div>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-messages">
-                {% for category, message in messages %}
-                    <div class="flash {{ category }}">{{ message }}</div>
+<section class="record-list" data-record-list aria-label="Services">
+    <div class="list-bar" data-filter-bar>
+        <strong><span data-visible-count>{{ rows|length }}</span> shown</strong>
+        <div class="list-bar-controls">
+            <form method="get" class="list-form" aria-label="Service visibility">
+                <select name="show_all" aria-label="Show active or all services" data-submit-on-change autocomplete="off">
+                    <option value="">Active</option>
+                    <option value="1" {% if show_all %}selected{% endif %}>All</option>
+                </select>
+                <noscript><button type="submit" class="console-button">Apply</button></noscript>
+            </form>
+            {{ filter_select("type", "Type", type_options) }}
+            {{ filter_select("health", "Health", health_options) }}
+        </div>
+    </div>
+    <p class="list-message" data-message role="status" hidden></p>
+    <div class="table-scroll">
+        <table class="record-table">
+            <thead>
+                <tr>
+                    {{ sort_header("Service") }}
+                    {{ sort_header("Type") }}
+                    {{ sort_header("Health") }}
+                    {{ sort_header("Provisioning") }}
+                    {{ sort_header("Customer ID") }}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr data-row data-type="{{ row.type_label }}" data-health="{{ row.health_label }}">
+                    <th scope="row" data-sort-value="{{ row.name }}">
+                        {% if row.uuid %}
+                        <a class="record-title" href="{{ url_for('serviceid_module.service_profile', uuid=row.uuid) }}">{{ row.name }}</a>
+                        {% else %}
+                        <span class="record-title">{{ row.name }}</span>
+                        {% endif %}
+                        <span class="record-meta">{{ row.service_id }}</span>
+                    </th>
+                    <td>{{ row.type_label }}</td>
+                    <td data-sort-value="{{ row.health_label }}">{{ status(row.health_label, row.health_tone) }}</td>
+                    <td data-sort-value="{{ row.provisioning_label }}">{{ status(row.provisioning_label, row.provisioning_tone) }}</td>
+                    <td>{{ row.customer_id }}</td>
+                </tr>
                 {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
-
-        <div class="card">
-            <div class="card-header">
-                <div class="header-row header-row--flush">
-                    <h3 class="card-title">Services</h3>
-                    <form method="get" class="inline-form inline-form--flush">
-                        <label class="checkbox-label" for="show_all">
-                            <input type="checkbox" id="show_all" name="show_all" value="1" {% if show_all %}checked{% endif %} onchange="this.form.submit()">
-                            Show All
-                        </label>
-                    </form>
-                </div>
-            </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Service ID</th>
-                                <th scope="col">Service Name</th>
-                                <th scope="col">Type</th>
-                                <th scope="col">Health</th>
-                                <th scope="col">Provisioning</th>
-                                <th scope="col">Customer ID</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for service in services %}
-                            <tr>
-                                <td>
-                                    {% if service.get('uuid') %}
-                                    <a href="{{ url_for('serviceid_module.service_profile', uuid=service.get('uuid')) }}">
-                                        {{ service.get('service_id') or service.get('app_id') or service.get('id') or 'N/A' }}
-                                    </a>
-                                    {% else %}
-                                    {{ service.get('service_id') or service.get('app_id') or service.get('id') or 'N/A' }}
-                                    {% endif %}
-                                </td>
-                                <td>{{ service.get('service_name') or '—' }}</td>
-                                <td>{{ (service.get('service_type') or '—') | replace('_', ' ') | title }}</td>
-                                <td>
-                                    {% set health = service.get('service_status') or 'unknown' %}
-                                    {% if health == 'operational' %}
-                                        {% set health_class = 'success' %}
-                                    {% elif health in ['degraded', 'maintenance'] %}
-                                        {% set health_class = 'warning' %}
-                                    {% elif health == 'outage' %}
-                                        {% set health_class = 'danger' %}
-                                    {% else %}
-                                        {% set health_class = 'secondary' %}
-                                    {% endif %}
-                                    <span class="badge badge-{{ health_class }}">{{ health | replace('_', ' ') | title }}</span>
-                                </td>
-                                <td>
-                                    {% set prov_status = service.get('provisioning_status') or 'unknown' %}
-                                    {% set prov_key = prov_status|string|lower|replace('-', '_')|replace(' ', '_') %}
-                                    {% if prov_key in ['provisioned', 'active'] %}
-                                        {% set prov_class = 'success' %}
-                                    {% elif prov_key in ['provisioning', 'provision_in_progress', 'provision_in-progress', 'in_progress', 'inprogress'] %}
-                                        {% set prov_class = 'info' %}
-                                    {% elif prov_key in ['maintenance', 'maint'] %}
-                                        {% set prov_class = 'warning' %}
-                                    {% elif prov_key in ['degraded', 'degradation'] %}
-                                        {% set prov_class = 'degraded' %}
-                                    {% elif prov_key in ['terminated', 'terminated', 'retired'] %}
-                                        {% set prov_class = 'danger' %}
-                                    {% elif prov_key in ['failed', 'failure', 'error'] %}
-                                        {% set prov_class = 'danger' %}
-                                    {% else %}
-                                        {% set prov_class = 'secondary' %}
-                                    {% endif %}
-                                    <span class="badge badge-{{ prov_class }}">
-                                        {{ prov_status | replace('_', ' ') | title }}
-                                    </span>
-                                </td>
-                                <td>{{ service.get('customer_id') or '—' }}</td>
-                            </tr>
-                            {% else %}
-                            <tr>
-                                <td colspan="6" class="text-muted">No service records found.</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <p class="footer-text">©2025 GoobyDesk, FOSS created by GoobyFRS | Logged In as: <a href="{{ url_for('tech_profiles.my_profile') }}">{{ loggedInTech }}</a> |
-            <br>
-            <a href="{{ url_for('itsm.dashboard') }}">Queues</a> | <a href="{{ url_for('changes_module.changes_home') }}">Changes</a> | <a href="{{ url_for('crm_module.crm_dashboard') }}">CRM</a> | <a href="{{ url_for('hr_module.hr_dashboard') }}">HR</a> | <a href="{{ url_for('serviceid_module.serviceid_dashboard') }}">ServiceID</a> | <a href="{{ url_for('reports_module.reports_home') }}">Reports</a>
-        </p>
-    </main>
-</body>
-</html>
+            </tbody>
+        </table>
+    </div>
+    <p class="list-empty" data-empty {% if rows %}hidden{% endif %}>{% if rows %}No services match. Clear the search or filters to see more.{% else %}No service records found.{% endif %}</p>
+</section>
+{% endblock %}

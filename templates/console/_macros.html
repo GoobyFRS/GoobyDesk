@@ -22,3 +22,47 @@
     {% endfor %}
 </select>
 {% endmacro %}
+
+{% macro breadcrumb(label, url) %}
+<p class="breadcrumb"><a href="{{ url }}">&larr; {{ label }}</a></p>
+{% endmacro %}
+
+{% macro facts(items) %}
+<dl class="preview-facts">
+    {% for label, value in items %}
+    <div><dt>{{ label }}</dt><dd>{% if value is none or value == "" %}&mdash;{% else %}{{ value }}{% endif %}</dd></div>
+    {% endfor %}
+</dl>
+{% endmacro %}
+
+{% macro stat_strip(items) %}
+<dl class="stat-strip">
+    {% for label, value in items %}
+    <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+    {% endfor %}
+</dl>
+{% endmacro %}
+
+{% macro note_list(notes) %}
+<ul class="note-list">
+    {% for note in notes %}
+    <li>
+        {% if note is mapping %}
+        {% set author = note.author or note.created_by %}
+        {% set when = note.timestamp or note.date %}
+        {% if author or when %}<span class="note-meta">{{ author }}{% if author and when %} &middot; {% endif %}{{ when }}</span>{% endif %}
+        <p class="record-text">{{ note.text or note.note or note.content or "" }}</p>
+        {% else %}
+        <p class="record-text">{{ note }}</p>
+        {% endif %}
+    </li>
+    {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro panel(title) %}
+<section class="panel">
+    <h2 class="panel-title">{{ title }}</h2>
+    <div class="panel-body">{{ caller() }}</div>
+</section>
+{% endmacro %}
