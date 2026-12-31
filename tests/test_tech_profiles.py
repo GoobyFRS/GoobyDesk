@@ -189,12 +189,12 @@ class FooterTests(ProfileTestCase):
     """The footer name opens the profile; the API Keys link is gone."""
 
     def test_every_footer_links_name_to_profile_without_api_keys_link(self) -> None:
-        checked = 0
+        checked = []
         for template in sorted(TEMPLATE_DIRECTORY.rglob("*.html")):
             text = template.read_text(encoding="utf-8")
             if "Logged In as" not in text:
                 continue
-            checked += 1
+            checked.append(template.relative_to(TEMPLATE_DIRECTORY).as_posix())
             footer = text[text.index("Logged In as"):]
             footer = footer[:footer.index("</p>")]
             with self.subTest(template=str(template.relative_to(TEMPLATE_DIRECTORY))):
@@ -205,7 +205,9 @@ class FooterTests(ProfileTestCase):
                 self.assertNotIn("api_keys_module", text)
                 self.assertNotIn("API Keys", footer)
                 self.assertNotIn("account/api-keys", text)
-        self.assertGreaterEqual(checked, 12)
+        # Pages on the console layout share one header, so the layout is the
+        # template that must carry the profile link.
+        self.assertIn("console/base.html", checked)
 
     def test_rendered_footer_links_to_profile(self) -> None:
         self.sign_in("alice")

@@ -106,9 +106,18 @@ def ticket_detail(ticket_number):
         (ticket_record for ticket_record in tickets if ticket_record["ticket_number"] == ticket_number),
         None,
     )
-    if ticket:
-        return render_template("itsm/console.html", ticket=ticket, loggedInTech=resolve_preferred_name(session.get("technician")))
-    return render_template("errors/404.html"), 404
+    if not ticket:
+        return render_template("errors/404.html"), 404
+    queue = str(ticket.get("ticket_queue") or "support").strip().lower()
+    if queue not in VALID_QUEUES:
+        queue = "mine"
+    return render_template(
+        "itsm/console.html",
+        ticket=ticket,
+        row=build_ticket_row(ticket),
+        queue=queue,
+        nav=build_console_nav(f"queue:{queue}", tickets=tickets),
+    )
 
 @itsm_module_bp.route("/ticket/<ticket_number>/update_status/<ticket_status>", methods=["POST"])
 @role_required(ROLE_ITSM_TECH)
