@@ -830,16 +830,6 @@ class HrBlueprintTests(BlueprintRouteTests):
                         "pto_available_hours": 40,
                         "pto_used_hours": 0,
                     },
-                    "access": {
-                        "role": "itsm_technician",
-                        "assignment_queue": "support",
-                        "account_locked": False,
-                        "mfa_enabled": False,
-                        "last_login": None,
-                        "login_enabled": True,
-                        "auth_username": "bob",
-                        "provisioning_status": "complete",
-                    },
                     "address": {
                         "street": "1 Main St",
                         "street_2": "Suite 2",
@@ -959,6 +949,7 @@ class HrBlueprintTests(BlueprintRouteTests):
             "core": {
                 "hr_file": hr_file,
                 "employee_auth_file": auth_file,
+                "api_keys_file": os.path.join(self.temp_dir.name, "api_keys.json"),
             }
         }
         self._set_auth_session(username="hradmin", roles=["hr_technician"])

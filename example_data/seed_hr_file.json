@@ -15,6 +15,7 @@
             "rehire_eligible": true,
             "title": "",
             "business_unit": "",
+            "assignment_queue": "support",
             "reports_to": null,
             "employment_type": "full_time",
             "compensation_type": "salary",
@@ -25,15 +26,6 @@
             "bonus_rate": 0.0,
             "pto_available_hours": 0,
             "pto_used_hours": 0
-        },
-        "access": {
-            "role": "itsm_technician",
-            "assignment_queue": "support",
-            "account_locked": false,
-            "mfa_enabled": false,
-            "last_login": null,
-            "password_last_changed": null,
-            "failed_login_attempts": 0
         },
         "applications": {},
         "contact_preferences": {

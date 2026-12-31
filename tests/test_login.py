@@ -96,11 +96,6 @@ class LoginTests(unittest.TestCase):
         self.add_hr(employment={"termination_date": "2020-01-01"})
         self.assert_refused(self.post_login())
 
-    def test_hr_access_lock_refused(self) -> None:
-        self.add_employee()
-        self.add_hr(access={"account_locked": True})
-        self.assert_refused(self.post_login())
-
     def test_locked_account_refused(self) -> None:
         self.add_employee(account_locked=True)
         self.assert_refused(self.post_login())
@@ -116,9 +111,9 @@ class LoginTests(unittest.TestCase):
         self.add_employee(uuid="uuid-without-hr")
         self.assertEqual(self.post_login().status_code, 302)
 
-    def test_hr_access_block_without_login_enabled_allowed(self) -> None:
+    def test_active_hr_record_allowed(self) -> None:
         self.add_employee()
-        self.add_hr(access={}, employment={"status": "active"})
+        self.add_hr(employment={"status": "active"})
         self.assertEqual(self.post_login().status_code, 302)
 
     def test_debug_routes_removed(self) -> None:

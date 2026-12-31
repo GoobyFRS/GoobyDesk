@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from storage.json_store import JsonStore
+from storage.json_store import DirectoryLock, JsonStore
 from storage.validator import is_list
 
 
@@ -66,6 +66,10 @@ class ApiKeyStore:
             validator=is_list,
         )
 
+    def transaction(self) -> DirectoryLock:
+        """Return the lock to hold while changing keys together with other files."""
+        return self.store.lock()
+
     def load_all(self) -> list[dict[str, Any]]:
         """Return copies of key records that have not expired."""
         current_time = _utc_now()
@@ -114,6 +118,26 @@ class ApiKeyStore:
                 return False
             self._persist(remaining)
             return True
+
+    def revoke_all(self, employee_uuid: str) -> int:
+        """Delete every key of one employee, including expired and revoked ones.
+
+        Returns:
+            The number of deleted key records.
+
+        Raises:
+            OSError: The key file cannot be read or written.
+            ValueError: The key file is damaged, so its keys are unknown.
+        """
+        with self.store.lock():
+            removed = sum(
+                1 for record in self.store.read_strict(default=[])
+                if isinstance(record, dict) and record.get("employee_uuid") == employee_uuid)
+            if removed:
+                self._persist([
+                    record for record in self._read_records()
+                    if record.get("employee_uuid") != employee_uuid])
+            return removed
 
     def rotate(self, old_key_id: str, new_record: dict[str, Any]) -> bool:
         """Atomically replace an active key with a new active record.

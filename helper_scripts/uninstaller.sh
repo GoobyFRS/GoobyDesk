@@ -133,7 +133,7 @@ main() {
 
     if [[ -f /etc/caddy/Caddyfile ]]; then
         warn "Caddyfile was not changed automatically."
-        warn "Review /etc/caddy/Caddyfile and remove the GoobyDesk site block containing 'reverse_proxy 127.0.0.1:8000'."
+        warn "Review /etc/caddy/Caddyfile and remove the GoobyDesk site block containing 'reverse_proxy 127.0.0.1:5200' (127.0.0.1:8000 on older installs)."
     fi
 
     printf '\n%bUninstall complete.%b\n' "$GREEN" "$NC"

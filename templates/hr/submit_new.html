@@ -41,7 +41,6 @@
 
         {% set address = employee.get('address', {}) if employee else {} %}
         {% set employment = employee.get('employment', {}) if employee else {} %}
-        {% set access = employee.get('access') if employee and employee.get('access') is mapping else {} %}
         {% set has_no_login = employee and not login_username %}
         {% set emergency_contact = employee.get('emergency_contact', {}) if employee else {} %}
         {% set minecraft = employee.get('minecraft', {}) if employee else {} %}
@@ -340,7 +339,7 @@
                             </div>
                             <div>
                                 <label for="assignment_queue">Assignment Queue</label>
-                                <input type="text" id="assignment_queue" name="assignment_queue" value="{{ access.get('assignment_queue', 'support') if employee else 'support' }}" placeholder="support">
+                                <input type="text" id="assignment_queue" name="assignment_queue" value="{{ employment.get('assignment_queue', 'support') }}" placeholder="support">
                             </div>
                         </div>
 

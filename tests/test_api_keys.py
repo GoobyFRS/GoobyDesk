@@ -113,11 +113,6 @@ class ApiKeyTests(unittest.TestCase):
         self._write_json(self.hr_file, [
             {
                 "uuid": "employee-uuid-1",
-                "access": {
-                    "role": "itsm_technician",
-                    "account_locked": False,
-                    "login_enabled": True,
-                },
             }
         ])
         self._write_json(self.api_key_file, [])
@@ -261,7 +256,7 @@ class ApiKeyTests(unittest.TestCase):
         )
         self.assertEqual(legacy_response.status_code, 401)
 
-    def test_account_lock_from_auth_or_hr_record_is_enforced(self) -> None:
+    def test_locked_or_disabled_account_is_refused(self) -> None:
         plaintext, _record = self._create_key()
 
         employees = self._read_json(self.employee_file)
@@ -273,16 +268,13 @@ class ApiKeyTests(unittest.TestCase):
         )
         self.assertEqual(auth_locked_response.status_code, 401)
 
-        employees[0]["account_locked"] = False
+        employees[0].update(account_locked=False, login_enabled=False)
         self._write_json(self.employee_file, employees)
-        hr_records = self._read_json(self.hr_file)
-        hr_records[0]["access"]["login_enabled"] = False
-        self._write_json(self.hr_file, hr_records)
-        hr_disabled_response = self.client.get(
+        disabled_response = self.client.get(
             "/mcp-api/v1/me",
             headers={"Authorization": f"Bearer {plaintext}"},
         )
-        self.assertEqual(hr_disabled_response.status_code, 401)
+        self.assertEqual(disabled_response.status_code, 401)
 
     def test_terminated_employees_cannot_use_api_keys_after_rehire(self) -> None:
         plaintext, _record = self._create_key()

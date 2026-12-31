@@ -34,15 +34,14 @@ class HrAccessTests(unittest.TestCase):
         self.addCleanup(config_patch.stop)
         self.client = app.test_client()
 
-    def write_employee(self, role: str, certifications: list | None = None, login_role: str | None = None, has_login: bool = True) -> None:
+    def write_employee(self, role: str, certifications: list | None = None, has_login: bool = True) -> None:
         """Store one employee, with a matching login unless disabled."""
         employee = {
             **NAMES, "uuid": "emp-1", "employee_id": "EMP-2026-0001",
             "employment": {"status": "active", "title": "Field Engineer"},
-            "access": {"role": role}, "certifications": certifications or [],
+            "certifications": certifications or [],
         }
-        login_role = login_role or role
-        login = {"uuid": "emp-1", "tech_username": "sam", "password_hash": "old", "roles": [login_role], "role": login_role}
+        login = {"uuid": "emp-1", "tech_username": "sam", "password_hash": "old", "roles": [role], "role": role}
         self.hr_path.write_text(json.dumps([employee]), encoding="utf-8")
         self.auth_path.write_text(json.dumps([login] if has_login else []), encoding="utf-8")
 
@@ -74,7 +73,9 @@ class HrAccessTests(unittest.TestCase):
                         )
                         if role in permitted_roles:
                             self.assertEqual(response.status_code, 200)
-                            self.assertEqual(self.read(self.hr_path)[-1]["access"], {"assignment_queue": "support"})
+                            created = self.read(self.hr_path)[-1]
+                            self.assertNotIn("access", created)
+                            self.assertEqual(created["employment"]["assignment_queue"], "support")
                             if login_access:
                                 self.assertEqual(self.read(self.auth_path)[-1]["roles"], [role])
                         else:
@@ -127,8 +128,7 @@ class HrAccessTests(unittest.TestCase):
     def test_editing_role_updates_login(self) -> None:
         self.sign_in("hr_technician")
         self.assertEqual(self.edit(role="hr_technician").status_code, 302)
-        # The HR file's old copy is no longer updated, and pages do not show it.
-        self.assertEqual(self.read(self.hr_path)[0]["access"], {"role": "itsm_technician"})
+        self.assertNotIn("access", self.read(self.hr_path)[0])
         self.sign_in("admin")
         page = self.client.get("/hr/employee/emp-1").get_data(as_text=True)
         self.assertIn("hr_technician", page)
@@ -154,11 +154,6 @@ class HrAccessTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
                 self.assertEqual(self.read(self.auth_path)[0]["roles"], [current_role])
                 self.assertEqual(self.read(self.hr_path)[0]["employment"]["title"], "Field Engineer")
-
-    def test_login_roles_decide_when_hr_record_differs(self) -> None:
-        self.write_employee("itsm_technician", login_role="admin")
-        self.sign_in("hr_technician")
-        self.assertEqual(self.edit(role="hr_technician").status_code, 403)
 
     def test_other_fields_stay_editable_for_higher_roles(self) -> None:
         self.write_employee("admin")

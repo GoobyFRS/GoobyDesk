@@ -11,6 +11,7 @@ from local_handlers.turnstile import (
     turnstile_is_configured,
     verify_turnstile_token,
 )
+from helper_scripts.migrate_login_state import migrate_login_state
 import local_handlers.local_config_loader as local_config_loader
 import local_handlers.local_email_handler as local_email_handler
 import local_handlers.local_webhook_handler as local_webhook_handler
@@ -172,6 +173,32 @@ if not CAPTCHA_ENABLED:
     logging.critical(
         "Turnstile is not fully configured; challenges are disabled or submissions will fail closed."
     )
+
+def report_unmigrated_login_state(core_config: dict) -> None:
+    """Log login state still in the HR file, which the app no longer applies.
+
+    Args:
+        core_config: The ``core`` section of the configuration.
+    """
+    try:
+        report = migrate_login_state(core_config["employee_auth_file"], core_config["hr_file"], dry_run=True)
+    except FileNotFoundError:
+        return  # Without both files there is no login to migrate.
+    except (KeyError, OSError, ValueError) as exc:
+        # Log the error type only; parser messages could quote HR data.
+        logging.critical("LOGIN STATE - The HR and login files could not be checked. error=%s", type(exc).__name__)
+        return
+
+    if report.changes:
+        logging.critical(
+            "LOGIN STATE - Locks or roles stored only in the HR file are NOT applied: %s. "
+            "Run helper_scripts/migrate_login_state.py now.", "; ".join(report.changes))
+    elif report.old_blocks:
+        logging.warning(
+            "LOGIN STATE - %d HR record(s) still hold an unused access block. "
+            "Run helper_scripts/migrate_login_state.py to remove them.", report.old_blocks)
+
+report_unmigrated_login_state(core_yaml_config["core"])
 
 # Generate a new change request number.
 def generate_change_request_number():

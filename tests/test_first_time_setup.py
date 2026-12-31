@@ -476,9 +476,30 @@ tee() { cat > generated.service; }
                 self.assertIn(setting + "\n", service)
         self.assertIn(
             "ExecStart=/srv/goobydesk/venv/bin/gunicorn "
-            "--no-control-socket -w 3 -b 127.0.0.1:8000 app:app\n",
+            "--no-control-socket -w 3 -b 127.0.0.1:5200 app:app\n",
             service,
         )
+
+    def test_completion_message_shows_the_service_address(self):
+        script = SETUP_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn(
+            'echo "GoobyDesk will be accessible on http://127.0.0.1:5200"\n', script
+        )
+        self.assertNotIn("8000", script)
+
+    def test_example_service_binds_the_installer_address(self):
+        example_service = (
+            REPOSITORY_ROOT / "example_data" / "goobydesk.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("    --bind 127.0.0.1:5200 \\\n", example_service)
+        self.assertNotIn(".sock", example_service)
+
+    def test_uninstaller_names_the_current_and_older_proxy_address(self):
+        uninstaller = (
+            REPOSITORY_ROOT / "helper_scripts" / "uninstaller.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("reverse_proxy 127.0.0.1:5200", uninstaller)
+        self.assertIn("127.0.0.1:8000 on older installs", uninstaller)
 
     def test_example_service_disables_gunicorn_control_socket(self):
         example_service = (

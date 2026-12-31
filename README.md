@@ -2,9 +2,9 @@
 
 The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Families, and One Man MSPs.
 
-**Current Version:**  v1.1.49
+**Current Version:**  v1.1.50
 
-**Revision Date:** 2026.12.25
+**Revision Date:** 2026.12.31
 
 [GoobyDesk Repo Wiki](https://github.com/GoobyFRS/GoobyDesk/wiki) & [Production Deployment Guide](https://github.com/GoobyFRS/GoobyDesk/wiki/Production-Deployment-Guide).
 
@@ -13,6 +13,17 @@ The Ultimate Simple, Lightweight, Databaseless Service Desk for Home Labbers, Fa
 GoobyDesk is a Python3, Flask-based web application with simple YAML configuration! Mobile-friendly landing page with lightweight ticket submission. It has support for multiple technicians. It can send and receive email replies and it can send notifications to Slack, Discord, Microsoft Teams, and [ntfy](https://github.com/GoobyFRS/GoobyDesk/wiki/ntfy-Notifications)! Accepts incoming webhooks from Tailscale and Uptime-Kuma!
 
 > Lightweight, Readable, Ops-Friendly
+
+## Network Address
+
+New installations listen on `127.0.0.1:5200`. Point your reverse proxy there.
+
+Installations made before v1.1.50 listen on `127.0.0.1:8000`, and upgrades do not change that. To move one to the new port:
+
+1. In `/etc/systemd/system/goobydesk.service`, change the Gunicorn bind address to `127.0.0.1:5200`.
+2. In your reverse proxy, such as `/etc/caddy/Caddyfile`, change the GoobyDesk address to `127.0.0.1:5200`.
+3. Update anything else that uses the old address, such as GoobyDesk-MCP or an uptime monitor.
+4. Run `sudo systemctl daemon-reload`, then restart GoobyDesk and the reverse proxy.
 
 ## Screenshots
 
