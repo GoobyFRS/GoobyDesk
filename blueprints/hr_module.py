@@ -431,6 +431,8 @@ def _update_employee_record(employee: dict, form: dict) -> None:
     employment["title"] = _clean_form_value(form, "title") or ""
     employment["business_unit"] = _clean_form_value(form, "business_unit") or ""
     employment["department"] = _clean_form_value(form, "department") or ""
+    if "assignment_queue" in form:
+        employment["assignment_queue"] = _clean_form_value(form, "assignment_queue") or "support"
     # The status field is not submitted when this user may not change it.
     if "status" in form or not employment.get("status"):
         employment["status"] = _clean_form_value(form, "status") or "active"

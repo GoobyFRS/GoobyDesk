@@ -137,6 +137,20 @@ class HrAccessTests(unittest.TestCase):
         self.assertEqual((login["roles"], login["role"]), (["hr_technician"], "hr_technician"))
         self.assertEqual(login["password_hash"], "old")
 
+    def test_editing_saves_the_assignment_queue(self) -> None:
+        self.sign_in("hr_technician")
+        cases = (
+            ({"assignment_queue": " network "}, "network"),
+            ({"title": "Lead"}, "network"),
+            ({"assignment_queue": " "}, "support"),
+        )
+        for fields, expected in cases:
+            with self.subTest(fields=fields):
+                self.assertEqual(self.edit(**fields).status_code, 302)
+                self.assertEqual(self.read(self.hr_path)[0]["employment"]["assignment_queue"], expected)
+                page = self.client.get("/hr/employee/emp-1/edit").get_data(as_text=True)
+                self.assertIn(f'name="assignment_queue" value="{expected}"', page)
+
     def test_role_needs_a_login(self) -> None:
         self.write_employee("itsm_technician", has_login=False)
         self.sign_in("admin")
