@@ -12,6 +12,7 @@ import bcrypt
 
 import app as app_module
 from local_handlers.api_key_auth import format_utc, generate_api_key
+from storage.api_key_store import ApiKeyStore
 from storage.employee_store import EmployeeStore
 
 PASSWORD = "correct horse battery"
@@ -54,12 +55,12 @@ class AccessLevelTestCase(unittest.TestCase):
         self.client = app_module.app.test_client()
 
     def write_accounts(self) -> None:
-        """Store every account with matching HR and login roles."""
+        """Store an HR record and a login for every account."""
         accounts = {**ACCOUNTS, **TARGETS}
         self.write(self.hr_path, [
             {**NAMES, "uuid": name, "employee_id": name,
-             "employment": {"status": "active"}, "access": {"role": role}}
-            for name, role in accounts.items()
+             "employment": {"status": "active"}}
+            for name in accounts
         ])
         self.write(self.auth_path, [
             {"uuid": name, "tech_username": name, "password_hash": PASSWORD_HASH,
@@ -140,11 +141,6 @@ class AccessLevelTests(AccessLevelTestCase):
                 page = self.client.get(f"/hr/employee/{target}").get_data(as_text=True)
                 self.assertEqual("/reset-password" in page, is_shown)
 
-    def test_login_role_decides_reset_when_records_differ(self) -> None:
-        self.update_record(self.hr_path, "other-admin", access={"role": "itsm_technician"})
-        self.log_in("manager")
-        self.assertEqual(self.client.post("/hr/employee/other-admin/reset-password").status_code, 403)
-
     def test_admin_can_manage_unknown_role(self) -> None:
         self.update_record(self.auth_path, "other-tech", roles=["retired_role"])
         self.log_in("manager")
@@ -173,14 +169,67 @@ class AccessLevelTests(AccessLevelTestCase):
                         self.assertEqual(response.status_code, 403)
                         self.assertEqual(self.stored_state(), before)
 
-    def test_unreadable_hr_role_is_admin_only(self) -> None:
-        self.write(self.auth_path, [
-            record for record in self.read(self.auth_path) if record["uuid"] != "other-tech"])
-        self.update_record(self.hr_path, "other-tech", access="admin")
+    def add_keys(self) -> dict[str, str]:
+        """Store an active API key for three accounts and return the keys."""
+        now = datetime.now(timezone.utc)
+        keys, records = {}, []
+        for name in ("other-tech", "other-hr", "admin"):
+            keys[name], key_id, key_hash = generate_api_key()
+            records.append({
+                "key_id": key_id, "key_hash": key_hash, "employee_uuid": name, "name": "laptop",
+                "created_at": format_utc(now), "created_by_uuid": name,
+                "expires_at": format_utc(now + timedelta(days=30))})
+        self.write(self.key_path, records)
+        return keys
+
+    def test_delete_removes_login_and_api_keys(self) -> None:
+        self.add_keys()
+        revoked = {**self.read(self.key_path)[0], "key_id": "0" * 12, "revoked_at": "2026-01-01T00:00:00Z"}
+        self.write(self.key_path, [*self.read(self.key_path), revoked])
         self.log_in("hr")
-        self.assertEqual(self.client.post("/hr/employee/other-tech/delete").status_code, 403)
-        self.log_in("admin")
         self.assertEqual(self.client.post("/hr/employee/other-tech/delete").status_code, 302)
+        self.assertIsNone(self.find(self.auth_path, "other-tech"))
+        self.assertIsNone(self.find(self.hr_path, "other-tech"))
+        self.assertEqual(
+            [record["employee_uuid"] for record in self.read(self.key_path)], ["other-hr", "admin"])
+
+    def test_failed_key_removal_can_be_retried(self) -> None:
+        keys = self.add_keys()
+        self.log_in("hr")
+        with patch.object(ApiKeyStore, "revoke_all", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.client.post("/hr/employee/other-tech/delete")
+        # The login goes first, so the remaining key no longer works.
+        self.assertIsNone(self.find(self.auth_path, "other-tech"))
+        self.assertIsNotNone(self.find(self.hr_path, "other-tech"))
+        headers = {"Authorization": f"Bearer {keys['other-tech']}"}
+        self.assertEqual(self.client.get(API_PATH, headers=headers).status_code, 401)
+        self.assertEqual(self.client.post("/hr/employee/other-tech/delete").status_code, 302)
+        self.assertNotIn("other-tech", self.key_path.read_text(encoding="utf-8"))
+
+    def test_damaged_key_file_stops_the_delete(self) -> None:
+        self.key_path.write_text("{broken", encoding="utf-8")
+        self.log_in("hr")
+        with self.assertRaises(ValueError):
+            self.client.post("/hr/employee/other-tech/delete")
+        self.assertIsNotNone(self.find(self.hr_path, "other-tech"))
+        self.assertEqual(self.key_path.read_text(encoding="utf-8"), "{broken")
+
+    def test_hr_pages_and_export_hold_no_password_or_key(self) -> None:
+        keys = self.add_keys()
+        self.log_in("admin")
+        secrets_stored = [PASSWORD_HASH, *keys.values()]
+        for record in self.read(self.key_path):
+            secrets_stored += [record["key_id"], record["key_hash"]]
+        for path in ("/hr/", "/hr/employee/admin", "/hr/employee/admin/edit", "/hr/export/csv"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            page = response.get_data(as_text=True)
+            for secret in secrets_stored:
+                with self.subTest(path=path):
+                    self.assertNotIn(secret, page)
+            for removed_field in ("MFA", "Last Login", "Provisioning Status", "password_hash"):
+                self.assertNotIn(removed_field, page, path)
 
     def test_failed_delete_never_leaves_only_the_login(self) -> None:
         self.log_in("hr")
@@ -226,13 +275,12 @@ class CreateLoginTests(AccessLevelTestCase):
         super().setUp()
         self.add_employee()
 
-    def add_employee(self, status: str = "active", **access) -> None:
-        """Store an employee without a login, as older versions saved them."""
-        access_block = {"role": "itsm_technician", "login_enabled": False, **access}
+    def add_employee(self, status: str = "active") -> None:
+        """Store an employee without a login."""
         self.write_accounts()
         self.write(self.hr_path, [*self.read(self.hr_path), {
             **NAMES, "uuid": "new", "employee_id": "EMP-2026-0009",
-            "employment": {"status": status}, "access": access_block}])
+            "employment": {"status": status}}])
 
     def create_login(self, **fields: str):
         return self.client.post("/hr/employee/new/create-login", data=fields)
@@ -273,9 +321,8 @@ class CreateLoginTests(AccessLevelTestCase):
 
     def test_refusals_change_nothing(self) -> None:
         cases = {
-            "locked": ({"account_locked": True}, {}, 400),
             "terminated": ({"status": "terminated"}, {}, 400),
-            "above level": ({"role": "admin"}, {}, 403),
+            "above level": ({}, {"role": "admin"}, 403),
             "taken username": ({}, {"auth_username": "TECH"}, 400),
             "unknown role": ({}, {"role": "root"}, 400),
         }
@@ -301,9 +348,9 @@ class CreateLoginTests(AccessLevelTestCase):
         self.assertIsNone(self.find(self.auth_path, "new"))
         self.assertEqual(self.create_login().status_code, 200)
 
-    def test_dashboard_counts_locks_in_either_file(self) -> None:
+    def test_dashboard_counts_locked_logins(self) -> None:
         self.update_record(self.auth_path, "other-tech", account_locked=True)
-        self.update_record(self.hr_path, "other-hr", access={"account_locked": True})
+        self.update_record(self.auth_path, "other-hr", account_locked=True)
         self.log_in("hr")
         with patch("blueprints.hr_module.render_template", return_value="page") as render:
             self.client.get("/hr/")

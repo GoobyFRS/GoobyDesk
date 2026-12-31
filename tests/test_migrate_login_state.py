@@ -9,6 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import app as app_module
 from helper_scripts import migrate_login_state as migration
 from local_handlers.accounts import is_account_locked, resolve_employee_roles
 
@@ -59,10 +60,11 @@ class MigrateLoginStateTests(unittest.TestCase):
              "roles": ["manager"], "role": "manager"},
             {"uuid": "b", "roles": ["admin"]},
         ])
-        self.assertEqual(self.hr_path.read_bytes(), hr_before)
+        self.assertEqual(json.loads(self.hr_path.read_text(encoding="utf-8")), [{"uuid": "a"}])
         self.assertEqual({path.read_bytes() for path in self.backups()}, {auth_before, hr_before})
 
-        self.assertEqual(self.migrate().changes, [])
+        repeated = self.migrate()
+        self.assertEqual((repeated.changes, repeated.conflicts, repeated.old_blocks), ([], [], 0))
         self.assertEqual(self.auth_path.read_bytes(), migrated)
         self.assertEqual(len(self.backups()), 2)
 
@@ -83,9 +85,14 @@ class MigrateLoginStateTests(unittest.TestCase):
         for before, after, hr_employee in zip(accounts, self.read_accounts(), hr_employees):
             with self.subTest(before=before, hr=hr_employee["access"]):
                 # The login record alone must now block what either file blocked.
-                self.assertEqual(is_account_locked(after, None), is_account_locked(before, hr_employee))
-                self.assertLessEqual(
-                    set(resolve_employee_roles(after)), set(resolve_employee_roles(before, hr_employee)))
+                old_block = hr_employee["access"]
+                was_blocked = is_account_locked(before, None) or is_account_locked(old_block, None)
+                self.assertEqual(is_account_locked(after, None), was_blocked)
+                previous_roles = resolve_employee_roles(before)
+                if not previous_roles and "roles" not in before:
+                    previous_roles = resolve_employee_roles({"role": old_block["role"]})
+                self.assertLessEqual(set(resolve_employee_roles(after)), set(previous_roles))
+        self.assertNotIn("access", self.hr_path.read_text(encoding="utf-8"))
 
     def test_conflicts_are_reported_and_left_alone(self) -> None:
         accounts = [
@@ -107,7 +114,63 @@ class MigrateLoginStateTests(unittest.TestCase):
         for file_content in ("nouuid", "retired_role"):
             self.assertNotIn(file_content, " ".join(report.conflicts))
         self.assertEqual(self.read_accounts(), accounts)
-        self.assertEqual(self.backups(), [])
+        self.assertEqual(report.old_blocks, 4)
+
+    def test_queue_moves_and_other_hr_data_is_kept(self) -> None:
+        block = {"assignment_queue": "network", "mfa_enabled": False}
+        self.write([{"uuid": "a"}], [
+            {"uuid": "a", "first_name": "Sam", "employment": {"status": "active"}, "access": block},
+            {"uuid": "b", "employment": {"assignment_queue": "support"}, "access": block},
+            {"uuid": "c", "access": None},
+            {"uuid": "d", "first_name": "Lee"},
+        ])
+        self.assertEqual(self.migrate().old_blocks, 3)
+        self.assertEqual(json.loads(self.hr_path.read_text(encoding="utf-8")), [
+            {"uuid": "a", "first_name": "Sam",
+             "employment": {"status": "active", "assignment_queue": "network"}},
+            {"uuid": "b", "employment": {"assignment_queue": "support"}},
+            {"uuid": "c"},
+            {"uuid": "d", "first_name": "Lee"},
+        ])
+
+    def test_lock_without_a_login_is_reported(self) -> None:
+        self.write([], [{"uuid": "a", "access": {"account_locked": True}}])
+        report = self.migrate(dry_run=True)
+        self.assertEqual((report.changes, len(report.conflicts), report.old_blocks), ([], 1, 1))
+
+    def test_failed_login_save_keeps_the_old_blocks(self) -> None:
+        self.write([{"uuid": "a"}], [{"uuid": "a", "access": {"account_locked": True}}])
+        with patch.object(migration.EmployeeStore, "save_all", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.migrate()
+        self.assertIn("account_locked", self.hr_path.read_text(encoding="utf-8"))
+
+    def test_startup_reports_unmigrated_data(self) -> None:
+        core_config = {"employee_auth_file": str(self.auth_path), "hr_file": str(self.hr_path)}
+        cases = (
+            ({"account_locked": True}, "CRITICAL", "a: locked"),
+            ({"role": "manager"}, "CRITICAL", "a: role manager"),
+            ({"assignment_queue": "support"}, "WARNING", "1 HR record(s)"),
+        )
+        for access_block, level, expected in cases:
+            with self.subTest(access=access_block):
+                self.write([{"uuid": "a"}], [{"uuid": "a", "access": access_block}])
+                before = (self.auth_path.read_bytes(), self.hr_path.read_bytes())
+                with self.assertLogs(level="WARNING") as logs:
+                    app_module.report_unmigrated_login_state(core_config)
+                self.assertEqual([record.levelname for record in logs.records], [level])
+                self.assertIn(expected, logs.output[0])
+                self.assertEqual((self.auth_path.read_bytes(), self.hr_path.read_bytes()), before)
+
+        self.migrate()
+        with self.assertNoLogs(level="WARNING"):
+            app_module.report_unmigrated_login_state(core_config)
+        self.hr_path.write_text("{broken", encoding="utf-8")
+        with self.assertLogs(level="CRITICAL"):
+            app_module.report_unmigrated_login_state(core_config)
+        self.hr_path.unlink()
+        with self.assertNoLogs(level="WARNING"):
+            app_module.report_unmigrated_login_state(core_config)
 
     def test_damaged_or_missing_files_abort(self) -> None:
         good = '[{"uuid": "a", "access": {"account_locked": true}}]'

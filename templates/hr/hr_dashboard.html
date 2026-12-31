@@ -74,7 +74,6 @@
                                 <th scope="col">Full Name</th>
                                 <th scope="col">Title</th>
                                 <th scope="col">Status</th>
-                                <th scope="col">MFA</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -98,17 +97,10 @@
                                         <span class="badge badge-warning">{{ emp_status|capitalize }}</span>
                                     {% endif %}
                                 </td>
-                                <td>
-                                    {% if employee.get('access') is mapping and employee.get('access').get('mfa_enabled') %}
-                                        <span class="badge badge-success">Enabled</span>
-                                    {% else %}
-                                        <span class="badge badge-danger">Disabled</span>
-                                    {% endif %}
-                                </td>
                             </tr>
                             {% else %}
                             <tr>
-                                <td colspan="6" class="text-muted">No employees found.</td>
+                                <td colspan="5" class="text-muted">No employees found.</td>
                             </tr>
                             {% endfor %}
                         </tbody>

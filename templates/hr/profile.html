@@ -172,7 +172,6 @@
             {% set address = employee.get('address', {}) %}
             {% set contact_preferences = employee.get('contact_preferences', {}) %}
             {% set employment = employee.get('employment', {}) %}
-            {% set access = employee.get('access') if employee.get('access') is mapping else {} %}
             {% set emergency_contact = employee.get('emergency_contact', {}) %}
             {% set audit = employee.get('audit', {}) %}
             {% set minecraft = employee.get('minecraft', {}) %}
@@ -207,10 +206,8 @@
                         {'label': 'Account Status', 'value': ('Locked' if login.is_locked else 'Open') if login else 'No login'},
                         {'label': 'Username', 'value': login.username if login else None},
                         {'label': 'Role', 'value': login.roles | join(', ') if login else None},
-                        {'label': 'Assignment Queue', 'value': access.get('assignment_queue')},
-                        {'label': 'MFA Enabled', 'value': access.get('mfa_enabled')},
+                        {'label': 'Assignment Queue', 'value': employment.get('assignment_queue')},
                         {'label': 'Login Enabled', 'value': login.is_enabled if login else False},
-                        {'label': 'Last Login', 'value': access.get('last_login')},
                     ]) }}
                 {% else %}
                     <div class="card profile-card">
@@ -278,7 +275,6 @@
 
                 {{ render_section('Record Audit', [
                     {'label': 'Creation Source', 'value': audit.get('creation_source')},
-                    {'label': 'Provisioning Status', 'value': access.get('provisioning_status')},
                     {'label': 'Created Timestamp', 'value': employee.get('created')},
                     {'label': 'Last Modified Timestamp', 'value': audit.get('last_modified') or employee.get('updated')},
                     {'label': 'Last Modified By', 'value': audit.get('last_modified_by')},

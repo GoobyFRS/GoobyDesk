@@ -45,20 +45,17 @@ class AccountTests(unittest.TestCase):
             self.assertIsNone(accounts.get_account(missing))
 
     def test_role_resolution(self) -> None:
-        hr_admin = {"access": {"role": " Admin "}}
         cases = (
-            ({"roles": ["manager", 7]}, None, ["manager"]),
-            ({"roles": [], "role": "admin"}, hr_admin, []),
-            ({"user_role": " Manager ", "role": "admin"}, None, ["manager"]),
-            ({"role": "itsm_technician"}, hr_admin, ["itsm_technician"]),
-            ({}, hr_admin, ["admin"]),
-            ({}, {"access": "admin"}, []),
-            ({}, {"access": {"role": ["admin"]}}, []),
-            ({}, None, []),
+            ({"roles": ["manager", 7]}, ["manager"]),
+            ({"roles": [], "role": "admin"}, []),
+            ({"user_role": " Manager ", "role": "admin"}, ["manager"]),
+            ({"role": "itsm_technician"}, ["itsm_technician"]),
+            ({"role": ["admin"]}, []),
+            ({}, []),
         )
-        for account, hr_employee, expected in cases:
-            with self.subTest(account=account, hr_employee=hr_employee):
-                self.assertEqual(accounts.resolve_employee_roles(account, hr_employee), expected)
+        for account, expected in cases:
+            with self.subTest(account=account):
+                self.assertEqual(accounts.resolve_employee_roles(account), expected)
 
     def test_create_stores_only_the_hash(self) -> None:
         temporary_password = accounts.create_account("uuid-2", " bob ", "hr_technician")
@@ -83,7 +80,7 @@ class AccountTests(unittest.TestCase):
             self.assertFalse(accounts.delete_account("uuid-9"))
         save_all.assert_not_called()
 
-    def test_failed_login_creation_removes_the_new_employee(self) -> None:
+    def test_failed_login_creation_keeps_the_new_employee(self) -> None:
         client = app.test_client()
         with client.session_transaction() as session:
             session.update(technician="Alice", employee_uuid="uuid-1")
@@ -94,7 +91,11 @@ class AccountTests(unittest.TestCase):
         with patch.object(EmployeeStore, "save_all", side_effect=OSError("disk full")):
             response = client.post("/hr/employee/submit-new", data=form)
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(json.loads(self.hr_path.read_text(encoding="utf-8")), [])
+        page = response.get_data(as_text=True)
+        self.assertIn("was created without a login", page)
+        self.assertIn("/create-login", page)
+        self.assertNotIn("Temporary password", page)
+        self.assertEqual(len(json.loads(self.hr_path.read_text(encoding="utf-8"))), 1)
         self.assertEqual(len(self.read()), 1)
 
 

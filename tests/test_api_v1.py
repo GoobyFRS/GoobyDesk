@@ -38,11 +38,6 @@ class ApiV1ReadTests(unittest.TestCase):
             self.hr_file,
             [{
                 "uuid": "employee-uuid-1",
-                "access": {
-                    "role": "itsm_technician",
-                    "account_locked": False,
-                    "login_enabled": True,
-                },
             }],
         )
         self._write_json(self.api_key_file, [])

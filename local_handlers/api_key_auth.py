@@ -84,7 +84,8 @@ def _get_config() -> dict:
     return current_app.config.get("LOADED_CONFIG") or {}
 
 
-def _get_api_key_store() -> ApiKeyStore:
+def get_api_key_store() -> ApiKeyStore:
+    """Return the configured store of API keys."""
     config = _get_config()
     core_config = config.get("core", {})
     file_path = core_config.get("api_keys_file", "./prod_data/api_keys.json")
@@ -106,7 +107,7 @@ def _parse_api_key(auth_header: str | None) -> tuple[str, str]:
 def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
     """Authenticate a bearer API key and return its live user principal."""
     key_id, plaintext = _parse_api_key(auth_header)
-    key_store = _get_api_key_store()
+    key_store = get_api_key_store()
     key_record = key_store.find_by_key_id(key_id)
     presented_hash = hash_api_key(plaintext)
 
@@ -149,7 +150,7 @@ def authenticate_api_key(auth_header: str | None) -> ApiPrincipal:
     if is_account_locked(auth_employee, hr_employee):
         raise ApiKeyAuthError("user_disabled")
 
-    roles = tuple(resolve_employee_roles(auth_employee, hr_employee))
+    roles = tuple(resolve_employee_roles(auth_employee))
     username = auth_employee.get("tech_username")
     if not isinstance(username, str) or not username:
         raise ApiKeyAuthError("user_missing")

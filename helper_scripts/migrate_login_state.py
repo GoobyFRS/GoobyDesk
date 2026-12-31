@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Copy login state that only the HR file holds into the employee auth file.
+"""Move login state out of the HR file's old "access" blocks.
 
-The HR file is not changed. Where both files define something different, the
-login record is kept and the difference is reported for a person to decide.
+State that only the HR file holds is copied to the login record. Where both
+files define something different, the login record is kept and the difference is
+reported. The blocks are then removed; their assignment queue moves to the
+employment details. The app ignores the blocks and reports leftovers at startup.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
-from local_handlers.accounts import find_by_uuid, get_access_block, resolve_employee_roles
+from local_handlers.accounts import find_by_uuid, resolve_employee_roles
 from local_handlers.auth_decorators import DEFAULT_ROLES
 from local_handlers.local_config_loader import load_core_config
 from storage.backup import create_json_backup
@@ -30,11 +32,19 @@ class MigrationReport:
 
     Attributes:
         changes: One line per changed login record.
-        conflicts: One line per difference that was left alone.
+        conflicts: One line per difference that was not copied.
+        old_blocks: Number of HR records with an access block to remove.
     """
 
     changes: list[str] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
+    old_blocks: int = 0
+
+
+def _get_access_block(hr_employee: dict) -> dict:
+    """Return the HR record's old login state, or an empty dict."""
+    access_block = hr_employee.get("access")
+    return access_block if isinstance(access_block, dict) else {}
 
 
 def _copy_blocks(account: dict, access_block: dict) -> list[str]:
@@ -54,9 +64,9 @@ def _describe_role(role: str) -> str:
     return next((known_role for known_role in DEFAULT_ROLES if known_role == role), "an unknown role")
 
 
-def _copy_role(account: dict, hr_employee: dict) -> tuple[list[str], list[str]]:
+def _copy_role(account: dict, access_block: dict) -> tuple[list[str], list[str]]:
     """Copy an HR-only role in-place and return the changes and conflicts."""
-    hr_roles = resolve_employee_roles({}, hr_employee)
+    hr_roles = resolve_employee_roles({"role": access_block.get("role")})
     if not hr_roles:
         return [], []
     login_roles = resolve_employee_roles(account)
@@ -96,12 +106,43 @@ def _migrate_accounts(accounts: list[dict], hr_employees: list[dict]) -> Migrati
             report.conflicts.append(f"{employee_uuid}: HR access block is not readable")
             continue
 
-        copied_blocks = _copy_blocks(account, get_access_block(hr_employee))
-        copied_role, conflicts = _copy_role(account, hr_employee)
+        access_block = _get_access_block(hr_employee)
+        copied_blocks = _copy_blocks(account, access_block)
+        copied_role, conflicts = _copy_role(account, access_block)
         changes = copied_blocks + copied_role
         if changes:
             report.changes.append(f"{employee_uuid}: {', '.join(changes)}")
         report.conflicts.extend(f"{employee_uuid}: {conflict}" for conflict in conflicts)
+    return report
+
+
+def _remove_access_blocks(hr_employees: list[dict], login_uuids: set[str], report: MigrationReport) -> None:
+    """Remove every access block in-place, keeping its assignment queue."""
+    for hr_employee in hr_employees:
+        if "access" not in hr_employee:
+            continue
+        access_block = _get_access_block(hr_employee)
+        employee_uuid = hr_employee.get("uuid")
+        if access_block.get("account_locked") and employee_uuid not in login_uuids:
+            report.conflicts.append(
+                f"{employee_uuid}: HR file locks an employee without a login; a new login would not be locked")
+
+        employment = hr_employee.get("employment") or {}
+        queue = access_block.get("assignment_queue")
+        if queue and not isinstance(employment, dict):
+            report.conflicts.append(f"{employee_uuid}: employment details are not readable; queue not moved")
+        elif queue:
+            employment.setdefault("assignment_queue", queue)
+            hr_employee["employment"] = employment
+        del hr_employee["access"]
+        report.old_blocks += 1
+
+
+def _migrate_records(accounts: list[dict], hr_employees: list[dict]) -> MigrationReport:
+    """Move login state to the accounts and clean the HR records, in-place."""
+    report = _migrate_accounts(accounts, hr_employees)
+    login_uuids = {account["uuid"] for account in accounts if account.get("uuid")}
+    _remove_access_blocks(hr_employees, login_uuids, report)
     return report
 
 
@@ -122,11 +163,11 @@ def _require_file_owner(path: Path) -> None:
 
 
 def migrate_login_state(auth_path: str | Path, hr_path: str | Path, dry_run: bool = True) -> MigrationReport:
-    """Copy HR-only role, lock, and disabled state to the login records.
+    """Move role, lock, and disabled state from the HR file to the login records.
 
     Args:
         auth_path: Employee auth JSON file.
-        hr_path: HR JSON file. It is read but never changed.
+        hr_path: HR JSON file, whose access blocks are removed.
         dry_run: Whether to report changes without writing.
 
     Returns:
@@ -140,18 +181,23 @@ def migrate_login_state(auth_path: str | Path, hr_path: str | Path, dry_run: boo
     auth_store = EmployeeStore(str(auth_path))
     hr_store = HrStore(str(hr_path))
     if dry_run:
-        return _migrate_accounts(
+        return _migrate_records(
             _load_records(auth_store, "employee auth"), _load_records(hr_store, "HR"))
 
     # The running app takes the same locks, so it does not need to be stopped.
     with hr_store.transaction(), auth_store.transaction():
         accounts = _load_records(auth_store, "employee auth")
-        report = _migrate_accounts(accounts, _load_records(hr_store, "HR"))
-        if report.changes:
-            _require_file_owner(auth_store.store.path)
-            for path in (auth_store.store.path, hr_store.store.path):
+        hr_employees = _load_records(hr_store, "HR")
+        report = _migrate_records(accounts, hr_employees)
+        if report.changes or report.old_blocks:
+            paths = (auth_store.store.path, hr_store.store.path)
+            for path in paths:
+                _require_file_owner(path)
+            for path in paths:
                 print(f"Backup created: {create_json_backup(path)}")
+            # Logins first, so a failure cannot drop a lock that was not copied.
             auth_store.save_all(accounts)
+            hr_store.save_all(hr_employees)
     return report
 
 
@@ -161,9 +207,10 @@ def _print_report(report: MigrationReport, is_applied: bool) -> None:
         print(f"{'COPIED' if is_applied else 'WOULD COPY'} {change}")
     for conflict in report.conflicts:
         print(f"REVIEW {conflict}")
-    print(f"{len(report.changes)} login(s) to change, {len(report.conflicts)} item(s) to review."
-          if not is_applied else
-          f"{len(report.changes)} login(s) changed, {len(report.conflicts)} item(s) to review.")
+    print(
+        f"{len(report.changes)} login(s) {'changed' if is_applied else 'to change'}, "
+        f"{report.old_blocks} old HR access block(s) {'removed' if is_applied else 'to remove'}, "
+        f"{len(report.conflicts)} item(s) to review.")
 
 
 def main() -> int:
@@ -171,7 +218,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--apply", action="store_true",
-        help="Write the login records after backing up both files.")
+        help="Write both files after backing them up.")
     args = parser.parse_args()
     try:
         core_config = load_core_config()["core"]
@@ -185,7 +232,7 @@ def main() -> int:
         return 1
 
     _print_report(report, args.apply)
-    if report.changes and not args.apply:
+    if (report.changes or report.old_blocks) and not args.apply:
         print("Nothing was written. Re-run with --apply after reviewing this output.")
     return 0
 
