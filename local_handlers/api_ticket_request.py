@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from local_handlers.validation import is_valid_email
 
+# The only requestor email MCP tickets may use. Ticket text is untrusted, so this
+# stops a malicious ticket from making an AI assistant email data to a stranger.
+ALLOWED_REQUESTOR_EMAIL = "ai@example.org"
 
 # Same limits and choices as the public ticket form in templates/public/index.html.
 TEXT_FIELD_LENGTHS = {
@@ -49,8 +51,8 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
         for field in TEXT_FIELD_LENGTHS
         if has_requestor or field not in REQUESTOR_FIELDS
     }
-    if has_requestor and not is_valid_email(fields["requestor_email"]):
-        raise TicketRequestError("requestor_email must be a valid email address.")
+    if has_requestor and fields["requestor_email"] != ALLOWED_REQUESTOR_EMAIL:
+        raise TicketRequestError(f"requestor_email must be {ALLOWED_REQUESTOR_EMAIL}.")
     for field, choices in CHOICE_FIELDS.items():
         if payload.get(field) not in choices:
             raise TicketRequestError(f"{field} must be one of: {', '.join(choices)}.")
@@ -59,17 +61,18 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
 
 
 def get_default_requestor(hr_employee: dict[str, Any] | None) -> dict[str, str] | None:
-    """Return requestor fields for an employee, or None if a detail is missing.
+    """Return requestor fields for an employee, or None if their name is missing.
+
+    The email is always the allowed address, never the employee's own.
 
     Args:
         hr_employee: HR record of the API key's owner, when there is one.
     """
     record = hr_employee or {}
     name = str(record.get("preferred_name") or record.get("first_name") or "").strip()
-    email = str(record.get("email") or "").strip()
-    if not name or not is_valid_email(email):
+    if not name:
         return None
-    return {"requestor_name": name, "requestor_email": email}
+    return {"requestor_name": name, "requestor_email": ALLOWED_REQUESTOR_EMAIL}
 
 
 def _parse_text(payload: dict[str, Any], field: str) -> str:
