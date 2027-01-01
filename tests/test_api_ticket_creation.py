@@ -130,6 +130,17 @@ class ApiTicketCreationTests(unittest.TestCase):
         self.assertEqual(self.send_email.call_args.args[0], "ai@example.org")
         self.notify.assert_called_once_with(ticket["ticket_number"], "Printer jam", "Open")
 
+    def test_ticket_source_can_be_discord(self) -> None:
+        response = self.submit(ticket_source="discord")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["ticket"]["ticket_source"], "discord")
+
+    def test_unknown_ticket_source_is_refused(self) -> None:
+        for source in ("web", "", None, 5, ["mcp"]):
+            with self.subTest(source=source):
+                self.assertEqual(self.submit(ticket_source=source).status_code, 400)
+        self.assert_nothing_created()
+
     def test_creates_ticket_for_someone_else(self) -> None:
         for email_field in ({}, {"requestor_email": "ai@example.org"}):
             with self.subTest(email_field=email_field):
