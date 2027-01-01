@@ -1,13 +1,28 @@
 #!/usr/bin/env python3
-"""MCP connector: read-only API for tickets, changes, and API key identity."""
+"""MCP connector: API to read tickets and changes, create tickets, and identify keys."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from flask import Blueprint, current_app, jsonify, request
 
-from local_handlers.api_key_auth import api_key_required, get_api_principal
+from local_handlers.accounts import load_hr_employee
+from local_handlers.api_key_auth import (
+    api_key_required,
+    get_api_principal,
+    pseudonymize_api_actor,
+)
+from local_handlers.api_ticket_request import (
+    TicketRequestError,
+    get_default_requestor,
+    parse_ticket_request,
+)
 from local_handlers.auth_decorators import ROLE_ITSM_TECH
+from local_handlers.local_email_handler import send_ticket_confirmation
+from local_handlers.local_webhook_handler import send_ticket_notifications
+from local_handlers.ticket_builder import build_ticket_record
+from local_handlers.utils import resolve_preferred_name
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
 
@@ -16,6 +31,9 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 MAX_FILTER_LENGTH = 64
 MAX_IDENTIFIER_LENGTH = 128
+TICKET_SOURCE = "mcp"
+
+logger = logging.getLogger("goobydesk.api_keys")
 
 mcp_connector_mod_bp = Blueprint("mcp_mod", __name__, url_prefix="/mcp-api/v1/")
 
@@ -151,6 +169,44 @@ def list_tickets():
         "limit": limit,
         "offset": offset,
     })
+
+
+@mcp_connector_mod_bp.route("/tickets", methods=["POST"])
+@api_key_required(ROLE_ITSM_TECH)
+def create_ticket():
+    """Create a ticket, requested by the key's owner unless the body names someone."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        fields = parse_ticket_request(request.get_json(silent=True))
+    except TicketRequestError as error:
+        return jsonify({"error": str(error)}), 400
+
+    if "requestor_email" not in fields:
+        requestor = get_default_requestor(load_hr_employee(principal.employee_uuid))
+        if requestor is None:
+            return jsonify({
+                "error": "The key owner's HR profile needs a name and a valid email."
+            }), 422
+        fields |= requestor
+
+    created_by = resolve_preferred_name(principal.username)
+    ticket = _get_ticket_store().create(
+        lambda ticket_number: build_ticket_record(
+            fields, ticket_number, source=TICKET_SOURCE, technician=created_by))
+    ticket_number = ticket["ticket_number"]
+    logger.info(
+        "API KEY - ticket_created actor=%s key_id=%s ticket=%s",
+        pseudonymize_api_actor(principal.employee_uuid),
+        principal.key_id,
+        ticket_number,
+    )
+
+    # Neither call raises, so a delivery problem cannot fail the request.
+    send_ticket_confirmation(ticket)
+    send_ticket_notifications(ticket_number, ticket["ticket_subject"], "Open")
+    return jsonify({"ticket": ticket}), 201
 
 
 @mcp_connector_mod_bp.route("/tickets/<ticket_number>", methods=["GET"])
