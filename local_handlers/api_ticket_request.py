@@ -35,7 +35,8 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
         payload: Decoded JSON body. Anything but an object is refused.
 
     Returns:
-        The ticket fields. Requestor fields are either both present or both absent.
+        The ticket fields. Requestor fields are either both present or both absent,
+        because a name without an email gets the allowed address.
 
     Raises:
         TicketRequestError: The body or one of its fields is invalid.
@@ -45,6 +46,8 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
     if payload.keys() - TEXT_FIELD_LENGTHS.keys() - CHOICE_FIELDS.keys():
         raise TicketRequestError("The request contains an unknown field.")
 
+    if "requestor_name" in payload:
+        payload = {"requestor_email": ALLOWED_REQUESTOR_EMAIL} | payload
     has_requestor = any(field in payload for field in REQUESTOR_FIELDS)
     fields = {
         field: _parse_text(payload, field)
