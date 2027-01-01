@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""MCP connector: API to read tickets and changes, create tickets, and identify keys."""
+"""MCP connector: API to read tickets and changes, create and assign tickets, and identify keys."""
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from flask import Blueprint, current_app, jsonify, request
 
-from local_handlers.accounts import load_hr_employee
+from local_handlers.accounts import (
+    get_account_by_username,
+    is_login_blocked,
+    load_hr_employee,
+    resolve_employee_roles,
+)
 from local_handlers.api_key_auth import (
     api_key_required,
     get_api_principal,
@@ -16,9 +22,10 @@ from local_handlers.api_key_auth import (
 from local_handlers.api_ticket_request import (
     TicketRequestError,
     get_default_requestor,
+    parse_assignment_request,
     parse_ticket_request,
 )
-from local_handlers.auth_decorators import ROLE_ITSM_TECH
+from local_handlers.auth_decorators import ROLE_ITSM_TECH, roles_satisfy
 from local_handlers.local_email_handler import send_ticket_confirmation
 from local_handlers.local_webhook_handler import send_ticket_notifications
 from local_handlers.ticket_builder import build_ticket_record
@@ -226,6 +233,72 @@ def get_ticket(ticket_number: str):
     )
     if ticket is None:
         return jsonify({"error": "Ticket not found"}), 404
+    return jsonify({"ticket": ticket})
+
+
+def _find_assignable_account(username: str) -> dict[str, Any] | None:
+    """Return the active account of someone who may work tickets, or None."""
+    account = get_account_by_username(username)
+    if account is None or is_login_blocked(account):
+        return None
+    if not roles_satisfy(resolve_employee_roles(account), (ROLE_ITSM_TECH,)):
+        return None
+    return account
+
+
+def _save_assignment(
+    ticket_number: str,
+    username: str,
+    acknowledge: bool,
+) -> dict[str, Any] | None:
+    """Assign a ticket and return the saved record, or None if it is missing."""
+    saved_tickets: list[dict[str, Any]] = []
+
+    def _updater(record: dict[str, Any]) -> dict[str, Any]:
+        record["assigned_to"] = username
+        if acknowledge and not record.get("ticket_acknowledged_timestamp"):
+            record["ticket_acknowledged_timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # The store adds missing default fields to this same record when saving.
+        saved_tickets.append(record)
+        return record
+
+    if not _get_ticket_store().update_by_number(ticket_number, _updater):
+        return None
+    return saved_tickets[0]
+
+
+@mcp_connector_mod_bp.route("/tickets/<ticket_number>/assign", methods=["POST"])
+@api_key_required(ROLE_ITSM_TECH)
+def assign_ticket(ticket_number: str):
+    """Assign a ticket to the key's owner, or to the technician the body names."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    if not _valid_identifier(ticket_number):
+        return jsonify({"error": "Invalid ticket number"}), 400
+    try:
+        requested_username = parse_assignment_request(request.get_json(silent=True))
+    except TicketRequestError as error:
+        return jsonify({"error": str(error)}), 400
+
+    account = _find_assignable_account(requested_username or principal.username)
+    if account is None:
+        return jsonify({"error": "The assignee is not an active technician."}), 422
+
+    # Only assigning to yourself counts as acknowledging the ticket.
+    username = account["tech_username"]
+    ticket = _save_assignment(
+        ticket_number, username, acknowledge=username == principal.username)
+    if ticket is None:
+        return jsonify({"error": "Ticket not found"}), 404
+
+    logger.info(
+        "API KEY - ticket_assigned actor=%s key_id=%s ticket=%s assignee=%s",
+        pseudonymize_api_actor(principal.employee_uuid),
+        principal.key_id,
+        ticket_number,
+        pseudonymize_api_actor(account.get("uuid") or username),
+    )
     return jsonify({"ticket": ticket})
 
 

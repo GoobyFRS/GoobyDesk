@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Validate ticket creation requests sent to the MCP API."""
+"""Validate ticket creation and assignment requests sent to the MCP API."""
 from __future__ import annotations
 
 from typing import Any
+
+from local_handlers.accounts import USERNAME_PATTERN
 
 
 # The only requestor email MCP tickets may use. Ticket text is untrusted, so this
@@ -61,6 +63,29 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
             raise TicketRequestError(f"{field} must be one of: {', '.join(choices)}.")
         fields[field] = payload[field]
     return fields
+
+
+def parse_assignment_request(payload: Any) -> str | None:
+    """Return the requested assignee from a decoded JSON body.
+
+    Args:
+        payload: Decoded JSON body. It must hold ``assignee`` and nothing else.
+
+    Returns:
+        The assignee's username, or None for the API key's owner.
+
+    Raises:
+        TicketRequestError: The body or the username is invalid.
+    """
+    # A missing field is refused, so a mistake cannot assign the key's owner.
+    if not isinstance(payload, dict) or payload.keys() != {"assignee"}:
+        raise TicketRequestError("The request body must be a JSON object with only assignee.")
+    assignee = payload["assignee"]
+    if assignee is None:
+        return None
+    if not isinstance(assignee, str) or USERNAME_PATTERN.fullmatch(assignee) is None:
+        raise TicketRequestError("assignee must be null or a valid username.")
+    return assignee
 
 
 def get_default_requestor(hr_employee: dict[str, Any] | None) -> dict[str, str] | None:
