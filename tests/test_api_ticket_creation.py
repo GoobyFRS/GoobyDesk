@@ -119,7 +119,7 @@ class ApiTicketCreationTests(unittest.TestCase):
         self.assertEqual(self.load_tickets(), [ticket])
         expected = TICKET_REQUEST | {
             "requestor_name": "Ally",
-            "requestor_email": "alice@example.test",
+            "requestor_email": "ai@example.org",
             "created_by": "Ally",
             "ticket_source": "mcp",
             "ticket_status": "open",
@@ -127,31 +127,42 @@ class ApiTicketCreationTests(unittest.TestCase):
         self.assertEqual({field: ticket[field] for field in expected}, expected)
         self.assertRegex(ticket["ticket_number"], r"^TKT-\d{4}-0001$")
         self.send_email.assert_called_once()
-        self.assertEqual(self.send_email.call_args.args[0], "alice@example.test")
+        self.assertEqual(self.send_email.call_args.args[0], "ai@example.org")
         self.notify.assert_called_once_with(ticket["ticket_number"], "Printer jam", "Open")
 
     def test_creates_ticket_for_someone_else(self) -> None:
-        response = self.submit(requestor_name="Sam", requestor_email="sam@example.test")
+        response = self.submit(requestor_name="Sam", requestor_email="ai@example.org")
 
         self.assertEqual(response.status_code, 201)
         ticket = response.get_json()["ticket"]
         self.assertEqual(ticket["requestor_name"], "Sam")
-        self.assertEqual(ticket["requestor_email"], "sam@example.test")
+        self.assertEqual(ticket["requestor_email"], "ai@example.org")
         self.assertEqual(ticket["created_by"], "Ally")
 
     def test_incomplete_owner_profile_needs_a_requestor(self) -> None:
-        for hr_changes in (
-            {"email": None},
-            {"email": "not-an-email"},
-            {"preferred_name": "", "first_name": ""},
-        ):
-            with self.subTest(hr_changes=hr_changes):
-                self.write_owner(**hr_changes)
-                self.assertEqual(self.submit().status_code, 422)
-                self.assert_nothing_created()
+        self.write_owner(preferred_name="", first_name="")
+        self.assertEqual(self.submit().status_code, 422)
+        self.assert_nothing_created()
 
-        response = self.submit(requestor_name="Sam", requestor_email="sam@example.test")
+        response = self.submit(requestor_name="Sam", requestor_email="ai@example.org")
         self.assertEqual(response.status_code, 201)
+
+    def test_owner_email_is_not_needed(self) -> None:
+        self.write_owner(email=None)
+        self.assertEqual(self.submit().status_code, 201)
+
+    def test_other_requestor_emails_are_refused(self) -> None:
+        for email in (
+            "sam@example.test",
+            "alice@example.test",
+            "ai@example.org.evil.test",
+            "ai@example.org,sam@example.test",
+            "x<ai@example.org>",
+        ):
+            with self.subTest(email=email):
+                response = self.submit(requestor_name="Sam", requestor_email=email)
+                self.assertEqual(response.status_code, 400)
+        self.assert_nothing_created()
 
     def test_invalid_fields_are_refused(self) -> None:
         for changes in (
@@ -166,7 +177,7 @@ class ApiTicketCreationTests(unittest.TestCase):
             {"ticket_urgency": None},
             {"request_type": ["Incident"]},
             {"requestor_name": "Sam"},
-            {"requestor_email": "sam@example.test"},
+            {"requestor_email": "ai@example.org"},
             {"requestor_name": "Sam", "requestor_email": "not-an-email"},
             {"ticket_status": "closed"},
         ):

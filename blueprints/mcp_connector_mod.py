@@ -187,7 +187,7 @@ def create_ticket():
         requestor = get_default_requestor(load_hr_employee(principal.employee_uuid))
         if requestor is None:
             return jsonify({
-                "error": "The key owner's HR profile needs a name and a valid email."
+                "error": "The key owner's HR profile needs a name."
             }), 422
         fields |= requestor
 
