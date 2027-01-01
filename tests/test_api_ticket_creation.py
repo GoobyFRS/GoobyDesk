@@ -131,13 +131,16 @@ class ApiTicketCreationTests(unittest.TestCase):
         self.notify.assert_called_once_with(ticket["ticket_number"], "Printer jam", "Open")
 
     def test_creates_ticket_for_someone_else(self) -> None:
-        response = self.submit(requestor_name="Sam", requestor_email="ai@example.org")
+        for email_field in ({}, {"requestor_email": "ai@example.org"}):
+            with self.subTest(email_field=email_field):
+                response = self.submit(requestor_name="Sam", **email_field)
 
-        self.assertEqual(response.status_code, 201)
-        ticket = response.get_json()["ticket"]
-        self.assertEqual(ticket["requestor_name"], "Sam")
-        self.assertEqual(ticket["requestor_email"], "ai@example.org")
-        self.assertEqual(ticket["created_by"], "Ally")
+                self.assertEqual(response.status_code, 201)
+                ticket = response.get_json()["ticket"]
+                self.assertEqual(ticket["requestor_name"], "Sam")
+                self.assertEqual(ticket["requestor_email"], "ai@example.org")
+                self.assertEqual(ticket["created_by"], "Ally")
+                self.assertEqual(self.send_email.call_args.args[0], "ai@example.org")
 
     def test_incomplete_owner_profile_needs_a_requestor(self) -> None:
         self.write_owner(preferred_name="", first_name="")
@@ -176,7 +179,8 @@ class ApiTicketCreationTests(unittest.TestCase):
             {"ticket_impact": "extreme"},
             {"ticket_urgency": None},
             {"request_type": ["Incident"]},
-            {"requestor_name": "Sam"},
+            {"requestor_name": "S"},
+            {"requestor_name": "Sam", "requestor_email": None},
             {"requestor_email": "ai@example.org"},
             {"requestor_name": "Sam", "requestor_email": "not-an-email"},
             {"ticket_status": "closed"},
