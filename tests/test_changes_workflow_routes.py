@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from app import app
 from local_handlers.change_workflow import ChangeWorkflowService
+from tests.fixed_clock import fix_clock
 from tests.session_accounts import trust_session_roles
 
 
@@ -88,6 +89,7 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
         self.assertEqual(event["action"], "submit")
 
     def test_submit_new_creates_audited_draft_and_submission(self) -> None:
+        fix_clock(self, "storage.changes_store")
         csrf_token = self.authenticate("technician", ["itsm_technician"])
 
         response = self.client.post(
@@ -213,6 +215,7 @@ class ChangesWorkflowRouteTests(unittest.TestCase):
         self.assertIn("Short description is required.", response_body)
 
     def test_submit_new_persists_planning_fields(self) -> None:
+        fix_clock(self, "storage.changes_store")
         csrf_token = self.authenticate("technician", ["itsm_technician"])
         notify_patch = patch("blueprints.changes_module.send_change_notifications")
         notify = notify_patch.start()

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from helper_scripts.migrate_changes import migrate
+from tests.fixed_clock import fix_clock
 
 
 class ChangeMigrationSafetyTests(unittest.TestCase):
@@ -74,6 +75,7 @@ class ChangeMigrationSafetyTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob("changes.*.bak.json")), [])
 
     def test_apply_normalizes_and_migrates_in_one_backed_up_write(self) -> None:
+        fix_clock(self, "helper_scripts.migrate_changes")
         self.changes_path.write_text(
             json.dumps(
                 [

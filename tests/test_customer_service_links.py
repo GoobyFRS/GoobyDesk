@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from app import app
 from local_handlers.request_transaction import request_transaction
+from tests.fixed_clock import fix_clock
 from tests.session_accounts import trust_session_roles
 
 
@@ -79,6 +80,7 @@ class CustomerServiceLinkTests(unittest.TestCase):
 
     def test_create_resolves_customer_from_id(self):
         """A new service is linked using only the customer ID."""
+        fix_clock(self, "blueprints.serviceid_module")
         response = self.client.post("/serviceid/submit-new", data={
             "service_name": "Mail", "customer_id": "CID-2026-0002",
         })
