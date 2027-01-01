@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCP connector: API to read tickets and changes, create and assign tickets, and identify keys."""
+"""MCP connector: API to read and change tickets, read changes, and identify keys."""
 from __future__ import annotations
 
 import logging
@@ -23,12 +23,15 @@ from local_handlers.api_ticket_request import (
     TicketRequestError,
     get_default_requestor,
     parse_assignment_request,
+    parse_note_request,
+    parse_status_request,
     parse_ticket_request,
 )
 from local_handlers.auth_decorators import ROLE_ITSM_TECH, roles_satisfy
 from local_handlers.local_email_handler import send_ticket_confirmation
 from local_handlers.local_webhook_handler import send_ticket_notifications
 from local_handlers.ticket_builder import build_ticket_record
+from local_handlers.ticket_updates import apply_ticket_status, build_worknote
 from local_handlers.utils import resolve_preferred_name
 from storage.changes_store import ChangesStore
 from storage.ticket_store import TicketStore
@@ -38,7 +41,6 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 MAX_FILTER_LENGTH = 64
 MAX_IDENTIFIER_LENGTH = 128
-TICKET_SOURCE = "mcp"
 
 logger = logging.getLogger("goobydesk.api_keys")
 
@@ -201,7 +203,7 @@ def create_ticket():
     created_by = resolve_preferred_name(principal.username)
     ticket = _get_ticket_store().create(
         lambda ticket_number: build_ticket_record(
-            fields, ticket_number, source=TICKET_SOURCE, technician=created_by))
+            fields, ticket_number, source=fields["ticket_source"], technician=created_by))
     ticket_number = ticket["ticket_number"]
     logger.info(
         "API KEY - ticket_created actor=%s key_id=%s ticket=%s",
@@ -299,6 +301,97 @@ def assign_ticket(ticket_number: str):
         ticket_number,
         pseudonymize_api_actor(account.get("uuid") or username),
     )
+    return jsonify({"ticket": ticket})
+
+
+@mcp_connector_mod_bp.route("/tickets/<ticket_number>/notes", methods=["POST"])
+@api_key_required(ROLE_ITSM_TECH)
+def add_ticket_note(ticket_number: str):
+    """Append a worknote, written by the key's owner, to a ticket."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    if not _valid_identifier(ticket_number):
+        return jsonify({"error": "Invalid ticket number"}), 400
+    try:
+        note = parse_note_request(request.get_json(silent=True))
+    except TicketRequestError as error:
+        return jsonify({"error": str(error)}), 400
+
+    worknote = build_worknote(resolve_preferred_name(principal.username), note)
+    saved_tickets: list[dict[str, Any]] = []
+
+    def _updater(record: dict[str, Any]) -> dict[str, Any]:
+        record["ticket_worknotes"] = [*(record.get("ticket_worknotes") or []), worknote]
+        saved_tickets.append(record)
+        return record
+
+    if not _get_ticket_store().update_by_number(ticket_number, _updater):
+        return jsonify({"error": "Ticket not found"}), 404
+    logger.info(
+        "API KEY - ticket_note_added actor=%s key_id=%s ticket=%s",
+        pseudonymize_api_actor(principal.employee_uuid),
+        principal.key_id,
+        ticket_number,
+    )
+    return jsonify({"ticket": saved_tickets[0]})
+
+
+def _save_status(
+    ticket_number: str,
+    status: str,
+    technician_name: str,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Set a ticket's status.
+
+    Returns:
+        The ticket, or None if it is missing, and whether its status changed.
+    """
+    saved_tickets: list[dict[str, Any]] = []
+    changes: list[bool] = []
+
+    def _updater(record: dict[str, Any]) -> dict[str, Any]:
+        # Repeating a status must not overwrite who closed the ticket, or when.
+        changed = str(record.get("ticket_status", "")).casefold() != status.casefold()
+        changes.append(changed)
+        if changed:
+            apply_ticket_status(record, status, technician_name)
+        saved_tickets.append(record)
+        return record
+
+    if not _get_ticket_store().update_by_number(ticket_number, _updater):
+        return None, False
+    return saved_tickets[0], changes[0]
+
+
+@mcp_connector_mod_bp.route("/tickets/<ticket_number>/status", methods=["POST"])
+@api_key_required(ROLE_ITSM_TECH)
+def update_ticket_status(ticket_number: str):
+    """Change a ticket's status, and notify staff if it was different."""
+    principal = get_api_principal()
+    if principal is None:
+        return jsonify({"error": "Unauthorized"}), 401
+    if not _valid_identifier(ticket_number):
+        return jsonify({"error": "Invalid ticket number"}), 400
+    try:
+        status = parse_status_request(request.get_json(silent=True))
+    except TicketRequestError as error:
+        return jsonify({"error": str(error)}), 400
+
+    ticket, changed = _save_status(
+        ticket_number, status, resolve_preferred_name(principal.username))
+    if ticket is None:
+        return jsonify({"error": "Ticket not found"}), 404
+    if changed:
+        logger.info(
+            "API KEY - ticket_status_changed actor=%s key_id=%s ticket=%s status=%s",
+            pseudonymize_api_actor(principal.employee_uuid),
+            principal.key_id,
+            ticket_number,
+            status,
+        )
+        send_ticket_notifications(
+            ticket_number, ticket.get("ticket_subject") or "No Subject Provided", status)
     return jsonify({"ticket": ticket})
 
 

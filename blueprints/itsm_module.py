@@ -14,6 +14,12 @@ from local_handlers.record_views import (
     filter_by_assignee,
     filter_by_queue,
 )
+from local_handlers.ticket_updates import (
+    MAX_NOTE_LENGTH,
+    apply_ticket_status,
+    build_worknote,
+    normalize_ticket_status,
+)
 from storage.ticket_store import TicketStore
 
 def _get_ticket_store():
@@ -23,23 +29,6 @@ def _get_ticket_store():
 
 itsm_module_bp = Blueprint('itsm', __name__, url_prefix='/itsm')
 logger = logging.getLogger(__name__)
-
-def _apply_ticket_status_update(record: dict, canonical_status: str, logged_in_tech: str) -> dict:
-    """Apply a normalized status update and keep close timestamps consistent."""
-    record.setdefault("ticket_subject", "No Subject Provided")
-    record["ticket_status"] = canonical_status
-
-    if canonical_status == "Closed":
-        resolved_timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        record["closed_by"] = logged_in_tech
-        record["closure_date"] = resolved_timestamp
-        record["ticket_resolved_timestamp"] = resolved_timestamp
-        return record
-
-    record.pop("closed_by", None)
-    record["closure_date"] = None
-    record["ticket_resolved_timestamp"] = None
-    return record
 
 VALID_QUEUES = ("support", "escalation", "billing")
 
@@ -132,13 +121,7 @@ def update_ticket_status(ticket_number, ticket_status):
     """
     logger.info("ITSM MODULE - Ticket %s status change requested: %s", ticket_number, ticket_status)
 
-    valid_statuses = ["Open", "In-Progress", "Closed"]
-    # Normalize incoming status to a canonical value (case-insensitive match).
-    canonical_status = None
-    for candidate in valid_statuses:
-        if ticket_status.lower() == candidate.lower():
-            canonical_status = candidate
-            break
+    canonical_status = normalize_ticket_status(ticket_status)
     if not canonical_status:
         return render_template("errors/400.html"), 400
 
@@ -146,7 +129,7 @@ def update_ticket_status(ticket_number, ticket_status):
     store = _get_ticket_store()
 
     def _updater(record: dict):
-        return _apply_ticket_status_update(record, canonical_status, logged_in_tech)
+        return apply_ticket_status(record, canonical_status, logged_in_tech)
 
     changed = store.update(lambda record: record.get("ticket_number") == ticket_number, _updater)
     if not changed:
@@ -178,15 +161,12 @@ def add_ticket_note(ticket_number):
     note_content = (request.form.get("note_content") or "").strip()
     if not note_content:
         return jsonify({"message": "Note contents cannot be empty."}), 400
-    if len(note_content) > 8000:
-        return jsonify({"message": "Note too long (max 8000 chars)."}), 400
+    if len(note_content) > MAX_NOTE_LENGTH:
+        return jsonify({"message": f"Note too long (max {MAX_NOTE_LENGTH} chars)."}), 400
 
     store = _get_ticket_store()
 
-    note_record = {
-        "author": resolve_preferred_name(session.get("technician")) or "unknown",
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "note": note_content,}
+    note_record = build_worknote(resolve_preferred_name(session.get("technician")), note_content)
 
     def _updater(record: dict):
         record.setdefault("ticket_worknotes", [])

@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Validate ticket creation and assignment requests sent to the MCP API."""
+"""Validate ticket requests sent to the MCP API."""
 from __future__ import annotations
 
 from typing import Any
 
 from local_handlers.accounts import USERNAME_PATTERN
+from local_handlers.ticket_updates import (
+    MAX_NOTE_LENGTH,
+    TICKET_STATUSES,
+    normalize_ticket_status,
+)
 
 
 # The only requestor email MCP tickets may use. Ticket text is untrusted, so this
@@ -23,6 +28,8 @@ CHOICE_FIELDS = {
     "ticket_urgency": ("planning", "low", "medium", "high"),
     "request_type": ("Request", "Maintenance", "Incident", "Change", "Access"),
 }
+DEFAULT_TICKET_SOURCE = "mcp"
+TICKET_SOURCES = (DEFAULT_TICKET_SOURCE, "discord")
 REQUESTOR_FIELDS = ("requestor_name", "requestor_email")
 
 
@@ -37,7 +44,7 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
         payload: Decoded JSON body. Anything but an object is refused.
 
     Returns:
-        The ticket fields. Requestor fields are either both present or both absent,
+        The ticket fields, always including ``ticket_source``. Requestor fields are either both present or both absent,
         because a name without an email gets the allowed address.
 
     Raises:
@@ -45,7 +52,7 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
     """
     if not isinstance(payload, dict):
         raise TicketRequestError("The request body must be a JSON object.")
-    if payload.keys() - TEXT_FIELD_LENGTHS.keys() - CHOICE_FIELDS.keys():
+    if payload.keys() - TEXT_FIELD_LENGTHS.keys() - CHOICE_FIELDS.keys() - {"ticket_source"}:
         raise TicketRequestError("The request contains an unknown field.")
 
     if "requestor_name" in payload:
@@ -62,6 +69,10 @@ def parse_ticket_request(payload: Any) -> dict[str, str]:
         if payload.get(field) not in choices:
             raise TicketRequestError(f"{field} must be one of: {', '.join(choices)}.")
         fields[field] = payload[field]
+    source = payload.get("ticket_source", DEFAULT_TICKET_SOURCE)
+    if source not in TICKET_SOURCES:
+        raise TicketRequestError(f"ticket_source must be one of: {', '.join(TICKET_SOURCES)}.")
+    fields["ticket_source"] = source
     return fields
 
 
@@ -86,6 +97,44 @@ def parse_assignment_request(payload: Any) -> str | None:
     if not isinstance(assignee, str) or USERNAME_PATTERN.fullmatch(assignee) is None:
         raise TicketRequestError("assignee must be null or a valid username.")
     return assignee
+
+
+def parse_note_request(payload: Any) -> str:
+    """Return the note text from a decoded JSON body.
+
+    Args:
+        payload: Decoded JSON body. It must hold ``note`` and nothing else.
+
+    Raises:
+        TicketRequestError: The body or the note is invalid.
+    """
+    if not isinstance(payload, dict) or payload.keys() != {"note"}:
+        raise TicketRequestError("The request body must be a JSON object with only note.")
+    note = payload["note"].strip() if isinstance(payload["note"], str) else ""
+    if not 1 <= len(note) <= MAX_NOTE_LENGTH:
+        raise TicketRequestError(f"note must be 1-{MAX_NOTE_LENGTH} characters.")
+    return note
+
+
+def parse_status_request(payload: Any) -> str:
+    """Return the requested ticket status from a decoded JSON body.
+
+    Args:
+        payload: Decoded JSON body. It must hold ``status`` and nothing else.
+
+    Returns:
+        One of ``TICKET_STATUSES``.
+
+    Raises:
+        TicketRequestError: The body or the status is invalid.
+    """
+    if not isinstance(payload, dict) or payload.keys() != {"status"}:
+        raise TicketRequestError("The request body must be a JSON object with only status.")
+    requested_status = payload["status"]
+    status = normalize_ticket_status(requested_status) if isinstance(requested_status, str) else None
+    if status is None:
+        raise TicketRequestError(f"status must be one of: {', '.join(TICKET_STATUSES)}.")
+    return status
 
 
 def get_default_requestor(hr_employee: dict[str, Any] | None) -> dict[str, str] | None:
